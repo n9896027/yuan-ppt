@@ -49,7 +49,7 @@ def check_files_links_footprint() -> list[str]:
             errs.append(f"Missing required file: {rel}")
 
     for md in ROOT.rglob("*.md"):
-        if ".git" in md.parts:
+        if any(p in md.parts for p in (".git", ".venv", "venv", "__pycache__")):
             continue
         txt = md.read_text(encoding="utf-8")
         no_code = re.sub(r"(?ms)^[ \t]*`{3,}.*?^[ \t]*`{3,}", "", txt)
@@ -104,7 +104,7 @@ def check_ci_and_privacy() -> list[str]:
             errs.append(f"Unpinned GitHub Action in verify.yml: {ref}")
 
     for path in ROOT.rglob("*"):
-        if ".git" in path.parts or "__pycache__" in path.parts or not path.is_file():
+        if any(p in path.parts for p in (".git", "__pycache__", ".venv", "venv", ".pytest_cache")) or not path.is_file():
             continue
         if path.resolve() == Path(__file__).resolve():
             continue
