@@ -1,6 +1,6 @@
 {
   "name": "yuan-ppt",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Unified Semantic-IR presentation compiler for native editable PPTX, zero-dependency interactive HTML with presenter mode & comment-patch roundtrip, selectable vector PDF, deterministic charts, anti-slop truth gates, and visual QA.",
   "author": {
     "name": "Yuan"

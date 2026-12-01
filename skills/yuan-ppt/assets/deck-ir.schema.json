@@ -25,7 +25,13 @@
             "constructivist-bold",
             "keynote-zen",
             "champagne-plum",
-            "silk-noir"
+            "silk-noir",
+            "cobalt-blueprint",
+            "drafting-vellum",
+            "celadon-ink",
+            "cinnabar-scroll",
+            "stripe-studio",
+            "amber-pitch"
           ]
         },
         "domain_mode": { "type": "string", "enum": ["consulting", "brand-agency", "product-keynote", "tech-briefing"] },

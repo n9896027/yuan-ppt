@@ -233,9 +233,34 @@ def main() -> None:
     p_aud = sub.add_parser("audition")
     p_aud.add_argument("--ir", type=Path, required=True)
     p_aud.add_argument("--out-dir", type=Path, required=True)
-    p_aud.add_argument("--personas", default="executive-navy,swiss-editorial,technical-sublime")
+    p_aud.add_argument("--personas", default="swiss-editorial,champagne-plum,cobalt-blueprint")
+
+    p_list = sub.add_parser("list-personas", help="List all structural layout families and WCAG-verified personas")
+    p_list.add_argument("--json", action="store_true", dest="as_json")
 
     args = parser.parse_args()
+    if args.cmd == "list-personas":
+        by_family: dict[str, list[dict[str, Any]]] = {}
+        for pid, p in PERSONAS.items():
+            fam = str(p.get("layout_family") or "other")
+            by_family.setdefault(fam, []).append({
+                "id": pid,
+                "name": p["name"],
+                "dark": bool(p.get("dark", False)),
+                "chrome_mode": p.get("chrome_mode", "audit"),
+                "best_for": p.get("best_for") or [],
+            })
+        if args.as_json:
+            print(json.dumps({"families_count": len(by_family), "personas_count": len(PERSONAS), "families": by_family}, ensure_ascii=False, indent=2))
+        else:
+            print(f"Yuan-PPT Visual Catalog: {len(by_family)} structural layout families × {len(PERSONAS)} WCAG-verified personas\n")
+            for fam, items in by_family.items():
+                print(f"[{fam}]")
+                for it in items:
+                    mode = "dark" if it["dark"] else "light"
+                    tags = " / ".join(it["best_for"][:3])
+                    print(f"  - {it['id']:20s} ({mode:5s})  {it['name']}  | {tags}")
+        return
     if args.cmd == "init":
         args.dir.mkdir(parents=True, exist_ok=True)
         for sub_d in ("assets", "dist", "qa"):

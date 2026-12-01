@@ -2,6 +2,16 @@
 
 All notable changes to `yuan-ppt` are documented in this file.
 
+## [1.4.0] - 2026-12-02
+
+### Added & Changed
+- **Expanded Visual Catalog to 8 Structural Layout Families × 16 WCAG-Verified Personas (`personas.json`, `deck-ir.schema.json`, `compile_html.py`, `compile_pptx.py`)**:
+  - **`architectural-blueprint`** (`cobalt-blueprint` dark / `drafting-vellum` light): Dual-scale `40px`/`200px` drafting grid, corner registration crop-marks (`┌ ┐ └ ┘`), technical border blocks, and dual-track vernier scale + `30°` isometric wireframe projection horizon substrate.
+  - **`zen-washi`** (`celadon-ink` / `cinnabar-scroll`): Warm rice-paper surface, traditional right-side book margin hairline (`书口线`), vermilion/jade square seal accent (`editorial-clean`), and dual-track Song-Dynasty layered ink-wash mountain ridge substrate (`水墨叠嶂`).
+  - **`startup-neo`** (`stripe-studio` light / `amber-pitch` dark): Modern `12px` card/panel geometry, rounded pill eyebrow tags, tight heavy sans headings, and dual-track radial halftone dot-wave mesh substrate (`渐变微点波阵`).
+- **Dual-Track Safe-Zone Substrate Parity (`compile_html.py`, `compile_pptx.py`)**: Implemented clean-room MIT HTML5 Canvas and Pillow `144 DPI` transparent `z-0` RGBA substrate engines for all 3 new families with automatic text-box cosine attenuation (`editableFidelity = 1.0`).
+- **Persona Discovery CLI & Headless Canvas Stability (`init_deck.py`, `build_pdf_and_qa.mjs`)**: Added `init_deck.py list-personas [--json]` to inspect all 8 families × 16 personas; updated `build_pdf_and_qa.mjs` browser discovery to prefer full local Chrome/Chromium before `chrome-headless-shell` so HTML5 Canvas substrates render reliably across all layout families on macOS.
+
 ## [1.3.0] - 2026-12-01
 
 ### Changed & Added

@@ -184,6 +184,93 @@ def render_pptx_substrate_png(
             dr.line([(0, hy0), (w_px, hy0)], fill=(r_c, g_c, b_c, 58), width=1)
             for hx in range(-12, w_px + 12, 8):
                 dr.line([(hx, h_px), (hx + 9, hy0)], fill=(r_c, g_c, b_c, 82), width=2)
+    elif family == "architectural-blueprint":
+        # Precision vernier scale bottom ticks + isometric wireframe facets + subtle corner crop marks
+        base_y = h_px - 12
+        step = 12
+        for idx_t, x in enumerate(range(30, w_px - 30, step)):
+            is_major = idx_t % 10 == 0
+            is_mid = idx_t % 5 == 0
+            th = 13 if is_major else (8 if is_mid else 4)
+            safe = _safe_attenuation_py(x / max(w_px, 1), (base_y - th * 0.5) / max(h_px, 1), safe_boxes)
+            al = int(round((0.34 if is_major else (0.22 if is_mid else 0.14)) * safe * 255))
+            dr.line([(x, base_y), (x, base_y - th)], fill=(r_c, g_c, b_c, max(8, al)), width=1)
+        dr.line([(30, base_y), (w_px - 30, base_y)], fill=(r_c, g_c, b_c, 52), width=1)
+
+        cell_w, cell_h = 68, 36
+        y_start = int(h_px * (0.18 if mode == "horizon" else 0.62))
+        for gy in range(y_start, h_px - 18, cell_h):
+            v_frac = max(0.0, (gy - y_start) / max(1, h_px - y_start))
+            for gx in range(36, w_px - 36, cell_w):
+                nx = gx / max(w_px, 1)
+                crest = math.sin(nx * 5.2 + sd) * 0.35 + 0.65
+                safe = _safe_attenuation_py((gx + cell_w * 0.5) / max(w_px, 1), gy / max(h_px, 1), safe_boxes)
+                a_f = min(0.24, v_frac * crest * (0.24 if mode == "horizon" else 0.28) * safe)
+                if a_f < 0.025:
+                    continue
+                poly = [
+                    (gx, gy),
+                    (gx + cell_w // 2, gy - int(cell_h * 0.42)),
+                    (gx + cell_w, gy),
+                    (gx + cell_w // 2, gy + int(cell_h * 0.42)),
+                    (gx, gy),
+                ]
+                dr.line(poly, fill=(r_c, g_c, b_c, int(round(a_f * 255))), width=1)
+        if mode != "horizon":
+            m, cl = 18, 20
+            ccol = (r_c, g_c, b_c, 128)
+            for cx, cy, dx, dy in [
+                (m, m, cl, cl),
+                (w_px - m, m, -cl, cl),
+                (m, h_px - m, cl, -cl),
+                (w_px - m, h_px - m, -cl, -cl),
+            ]:
+                dr.line([(cx, cy), (cx + dx, cy)], fill=ccol, width=2)
+                dr.line([(cx, cy), (cx, cy + dy)], fill=ccol, width=2)
+    elif family == "zen-washi":
+        # Layered Song-Dynasty ink-wash mountain ridges + subtle right-side book margin hairline
+        layers = 4 if mode == "horizon" else 6
+        for li in range(layers):
+            frac = li / max(layers - 1, 1)
+            base_line = h_px * (0.34 + frac * 0.48) if mode == "horizon" else h_px * (0.58 + frac * 0.32)
+            amp = (28.0 if mode == "horizon" else 42.0) * (1.15 - frac * 0.45)
+            crest_pts = []
+            for x in range(0, w_px + 14, 14):
+                nx = x / max(w_px, 1)
+                ridge = (
+                    math.sin(nx * (3.1 + li * 0.6) + sd + li * 1.4) * amp
+                    + math.cos(nx * (6.8 + li * 0.9) - li * 0.8) * (amp * 0.34)
+                    + math.sin(nx * 13.5 + sd * 2.0) * (amp * 0.11)
+                )
+                crest_pts.append((x, base_line + ridge))
+            fill_a = int(round((0.032 if mode == "horizon" else 0.048) * (0.55 + 0.65 * frac) * 255))
+            dr.polygon([(0, h_px)] + crest_pts + [(w_px, h_px)], fill=(r_c, g_c, b_c, max(5, fill_a)))
+            stroke_a = int(round((0.11 if mode == "horizon" else 0.15) * (0.4 + 0.6 * frac) * 255))
+            dr.line(crest_pts, fill=(r_c, g_c, b_c, max(10, stroke_a)), width=1)
+        if mode != "horizon":
+            rx_line = w_px - 36
+            dr.line([(rx_line, 36), (rx_line, h_px - 36)], fill=(r_c, g_c, b_c, 48), width=1)
+    elif family == "startup-neo":
+        # Modern radial halftone dot-wave mesh
+        step = 18
+        for r in range(math.ceil(h_px / step)):
+            py = r * step + step * 0.5
+            ny = py / max(h_px, 1)
+            v_env = (ny ** 1.4) if mode == "horizon" else (max(0.0, (ny - 0.18) / 0.82) ** 1.35)
+            if v_env < 0.04:
+                continue
+            for c in range(math.ceil(w_px / step)):
+                px = c * step + step * 0.5
+                nx = px / max(w_px, 1)
+                wave = 0.5 + 0.5 * math.sin(nx * 5.8 - ny * 4.2 + sd * 1.4) * math.cos(nx * 3.1 + ny * 5.4 - t * 0.25)
+                bias = 0.35 + 0.65 * (nx ** 0.7)
+                safe = _safe_attenuation_py(nx, ny, safe_boxes)
+                intensity = v_env * wave * bias * safe
+                if intensity < 0.08:
+                    continue
+                rad = 0.8 + min(2.6, intensity * 3.4)
+                al = int(round(min(0.32, intensity * (0.36 if mode == "horizon" else 0.42)) * 255))
+                dr.ellipse([px - rad, py - rad, px + rad, py + rad], fill=(r_c, g_c, b_c, max(8, al)))
     else:
         lines = 8 if mode == "horizon" else 13
         for li in range(lines):
@@ -997,7 +1084,7 @@ def render_slide_body(slide, s: dict[str, Any], meta: dict[str, Any], persona: d
     # Dual-surface Hero/Shift Cadence
     active_p = persona
     is_obsidian_hero = is_swiss and role == "kpi_hero" and s.get("energy") == "hero"
-    is_dark_beat = (not persona.get("dark")) and (not is_swiss) and (family != "atelier-luxury") and (
+    is_dark_beat = (not persona.get("dark")) and (not is_swiss) and (family not in ("atelier-luxury", "zen-washi")) and (
         (role == "kpi_hero" and s.get("energy") == "hero")
         or (s.get("energy") == "shift" and family == "boardroom-editorial" and role in ("chart_insight", "versus", "comparison"))
     )

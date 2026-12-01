@@ -512,7 +512,7 @@ def render_slide_html(
         nav_pills = f'<nav class="sec-track" aria-hidden="true">{pills}</nav>'
 
     is_obsidian_hero = is_swiss and role == "kpi_hero" and energy == "hero"
-    is_dark_beat = (not persona_obj.get("dark")) and (not is_swiss) and (family != "atelier-luxury") and (
+    is_dark_beat = (not persona_obj.get("dark")) and (not is_swiss) and (family not in ("atelier-luxury", "zen-washi")) and (
         (role == "kpi_hero" and energy == "hero")
         or (energy == "shift" and family == "boardroom-editorial" and role in ("chart_insight", "versus", "comparison"))
     )
@@ -1112,6 +1112,79 @@ html[data-family="dark-instrument"] .slide::before {{
   background-size: 64px 64px;
 }}
 html[data-family="editorial-print"] .s-topbar {{ border-bottom: 3px double var(--ink); }}
+
+/* Family 6: architectural-blueprint — Dual-scale drafting grid + corner registration crop marks */
+html[data-family="architectural-blueprint"] .slide::before {{
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--accent) 11%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--accent) 11%, transparent) 1px, transparent 1px),
+    linear-gradient(to right, color-mix(in srgb, var(--accent) 5%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--accent) 5%, transparent) 1px, transparent 1px);
+  background-size: 200px 200px, 200px 200px, 40px 40px, 40px 40px;
+}}
+html[data-family="architectural-blueprint"] .slide::after {{
+  content: ""; position: absolute; inset: 22px; pointer-events: none; z-index: 2;
+  background:
+    linear-gradient(var(--accent), var(--accent)) top left / 22px 2px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) top left / 2px 22px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) top right / 22px 2px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) top right / 2px 22px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) bottom left / 22px 2px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) bottom left / 2px 22px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) bottom right / 22px 2px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) bottom right / 2px 22px no-repeat;
+  opacity: .55;
+}}
+html[data-family="architectural-blueprint"] .s-topbar {{
+  border-bottom: 1.5px solid color-mix(in srgb, var(--accent) 52%, var(--border));
+  padding-bottom: 12px;
+}}
+html[data-family="architectural-blueprint"] .takeaway-bar {{
+  border-left: 4px solid var(--accent);
+  border-top: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+  border-right: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+}}
+
+/* Family 7: zen-washi — Eastern rice-paper ma (留白), book-edge hairline & seal square */
+html[data-family="zen-washi"] .slide::before {{
+  content: ""; position: absolute; top: 44px; bottom: 44px; right: 44px; width: 1px; pointer-events: none; z-index: 0;
+  background: linear-gradient(to bottom, transparent, color-mix(in srgb, var(--accent) 28%, var(--border)) 12%, color-mix(in srgb, var(--accent) 28%, var(--border)) 88%, transparent);
+}}
+html[data-family="zen-washi"] .eyebrow .sq {{
+  width: 11px; height: 11px; border-radius: 2px; background: var(--accent2);
+  box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.35);
+}}
+html[data-family="zen-washi"] .s-title {{ font-weight: 600; letter-spacing: .025em; }}
+html[data-family="zen-washi"] .s-topbar {{ border-bottom: 1px solid color-mix(in srgb, var(--ink) 22%, transparent); }}
+html[data-family="zen-washi"] .takeaway-bar {{
+  background: color-mix(in srgb, var(--surface2) 72%, var(--bg));
+  border-left: 3px solid var(--accent2);
+}}
+
+/* Family 8: startup-neo — Clean 12px geometry, pill eyebrows & modern tight display sans */
+html[data-family="startup-neo"] .eyebrow {{
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  padding: 5px 14px; border-radius: 999px; font-size: 13.5px; letter-spacing: .10em;
+}}
+html[data-family="startup-neo"] .eyebrow .sq {{ width: 7px; height: 7px; border-radius: 50%; }}
+html[data-family="startup-neo"] .s-title {{ font-weight: 800; letter-spacing: -.028em; }}
+html[data-family="startup-neo"] .exec-kpi-rail {{
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+  padding: 24px 28px; box-shadow: 0 2px 12px rgba(15,23,42,.04);
+}}
+html[data-family="startup-neo"] .exec-kpi-rail::before,
+html[data-family="startup-neo"] .exec-kpi-rail::after {{ display: none; }}
+html[data-family="startup-neo"] .takeaway-bar {{
+  background: color-mix(in srgb, var(--surface2) 78%, var(--surface)) !important;
+  border: 1px solid var(--border) !important;
+  border-left: 1px solid var(--border) !important;
+  border-radius: 10px;
+  padding: 14px 22px !important;
+}}
+html[data-family="startup-neo"] .hero-kpi-delta {{ border-radius: 999px; border-left: none; padding: 4px 12px; }}
 
 /* Dual-Surface Hero Beat (kpi_hero with energy=hero switches to deep cover surface for rhythmic pacing) */
 html:not([data-family="swiss-grid"]) .slide.slide-hero-dark {{
@@ -1729,6 +1802,125 @@ function drawSubstrateCanvas(canvas, family, accentRgb, inkRgb) {{
       ctx.strokeStyle = `rgba(${{rgb[0]}},${{rgb[1]}},${{rgb[2]}},${{lAlpha.toFixed(3)}})`;
       ctx.lineWidth = 1.1;
       ctx.stroke();
+    }}
+    return;
+  }}
+
+  if (family === 'architectural-blueprint') {{
+    // Precision Vernier Bottom Ruler + 30-deg Isometric Wireframe Projection Horizon
+    const baseY = h - 14;
+    const step = 12;
+    for (let x = 36; x <= w - 36; x += step) {{
+      const idxT = Math.round((x - 36) / step);
+      const isMajor = idxT % 10 === 0;
+      const isMid = idxT % 5 === 0;
+      const th = isMajor ? 14 : (isMid ? 9 : 5);
+      const safe = safeAttenuation(x, baseY - th * 0.5, boxes);
+      const al = (isMajor ? 0.34 : (isMid ? 0.22 : 0.14)) * safe;
+      ctx.strokeStyle = `rgba(${{rgb[0]}},${{rgb[1]}},${{rgb[2]}},${{al.toFixed(3)}})`;
+      ctx.lineWidth = isMajor ? 1.3 : 0.9;
+      ctx.beginPath();
+      ctx.moveTo(x, baseY);
+      ctx.lineTo(x, baseY - th);
+      ctx.stroke();
+    }}
+    ctx.strokeStyle = `rgba(${{rgb[0]}},${{rgb[1]}},${{rgb[2]}},0.22)`;
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(36, baseY); ctx.lineTo(w - 36, baseY); ctx.stroke();
+
+    // Subtle isometric wireframe facets along bottom horizon
+    const cellW = 72, cellH = 38;
+    const yStart = mode === 'horizon' ? h * 0.18 : h * 0.62;
+    for (let gy = yStart; gy < h - 20; gy += cellH) {{
+      const vFrac = Math.max(0, (gy - yStart) / Math.max(1, h - yStart));
+      for (let gx = 40; gx < w - 40; gx += cellW) {{
+        const nx = gx / w;
+        const crest = Math.sin(nx * 5.2 + seed) * 0.35 + 0.65;
+        const safe = safeAttenuation(gx + cellW * 0.5, gy, boxes);
+        const a = Math.min(0.24, vFrac * crest * (mode === 'horizon' ? 0.24 : 0.28) * safe);
+        if (a < 0.025) continue;
+        ctx.strokeStyle = `rgba(${{rgb[0]}},${{rgb[1]}},${{rgb[2]}},${{a.toFixed(3)}})`;
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(gx, gy);
+        ctx.lineTo(gx + cellW * 0.5, gy - cellH * 0.42);
+        ctx.lineTo(gx + cellW, gy);
+        ctx.lineTo(gx + cellW * 0.5, gy + cellH * 0.42);
+        ctx.closePath();
+        ctx.stroke();
+      }}
+    }}
+    return;
+  }}
+
+  if (family === 'zen-washi') {{
+    // Layered Song-Dynasty Ink-Wash Mountain Ridges (水墨叠嶂)
+    const layers = mode === 'horizon' ? 4 : 6;
+    for (let li = 0; li < layers; li++) {{
+      const frac = li / Math.max(layers - 1, 1);
+      const baseLine = mode === 'horizon' ? h * (0.34 + frac * 0.48) : h * (0.58 + frac * 0.32);
+      const amp = (mode === 'horizon' ? 30 : 46) * (1.15 - frac * 0.45);
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      for (let x = 0; x <= w; x += 14) {{
+        const nx = x / w;
+        const ridge =
+          Math.sin(nx * (3.1 + li * 0.6) + seed + li * 1.4) * amp +
+          Math.cos(nx * (6.8 + li * 0.9) - li * 0.8) * (amp * 0.34) +
+          Math.sin(nx * 13.5 + seed * 2.0) * (amp * 0.11);
+        const y = baseLine + ridge;
+        ctx.lineTo(x, y);
+      }}
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      const fillA = (mode === 'horizon' ? 0.032 : 0.048) * (0.55 + 0.65 * frac);
+      ctx.fillStyle = `rgba(${{rgb[0]}},${{rgb[1]}},${{rgb[2]}},${{fillA.toFixed(3)}})`;
+      ctx.fill();
+
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 14) {{
+        const nx = x / w;
+        const ridge =
+          Math.sin(nx * (3.1 + li * 0.6) + seed + li * 1.4) * amp +
+          Math.cos(nx * (6.8 + li * 0.9) - li * 0.8) * (amp * 0.34) +
+          Math.sin(nx * 13.5 + seed * 2.0) * (amp * 0.11);
+        const y = baseLine + ridge;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }}
+      const strokeA = (mode === 'horizon' ? 0.11 : 0.15) * (0.4 + 0.6 * frac);
+      ctx.strokeStyle = `rgba(${{rgb[0]}},${{rgb[1]}},${{rgb[2]}},${{strokeA.toFixed(3)}})`;
+      ctx.lineWidth = 0.95;
+      ctx.stroke();
+    }}
+    return;
+  }}
+
+  if (family === 'startup-neo') {{
+    // Modern Radial Halftone Dot-Wave Mesh (渐变微点波阵)
+    const step = 18;
+    const cols = Math.ceil(w / step);
+    const rows = Math.ceil(h / step);
+    for (let r = 0; r < rows; r++) {{
+      const py = r * step + step * 0.5;
+      const ny = py / h;
+      const vEnv = mode === 'horizon' ? Math.pow(ny, 1.4) : Math.pow(Math.max(0, (ny - 0.18) / 0.82), 1.35);
+      if (vEnv < 0.04) continue;
+      for (let c = 0; c < cols; c++) {{
+        const px = c * step + step * 0.5;
+        const nx = px / w;
+        const wave = 0.5 + 0.5 * Math.sin(nx * 5.8 - ny * 4.2 + seed * 1.4) * Math.cos(nx * 3.1 + ny * 5.4 - t * 0.25);
+        const bias = 0.35 + 0.65 * Math.pow(nx, 0.7);
+        const safe = safeAttenuation(px, py, boxes);
+        const intensity = vEnv * wave * bias * safe;
+        if (intensity < 0.08) continue;
+        const rad = 0.8 + Math.min(2.6, intensity * 3.4);
+        const alpha = Math.min(0.32, intensity * (mode === 'horizon' ? 0.36 : 0.42));
+        ctx.fillStyle = `rgba(${{rgb[0]}},${{rgb[1]}},${{rgb[2]}},${{alpha.toFixed(3)}})`;
+        ctx.beginPath();
+        ctx.arc(px, py, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }}
     }}
     return;
   }}

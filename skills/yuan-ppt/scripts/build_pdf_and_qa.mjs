@@ -42,30 +42,31 @@ function findChrome() {
   const candidates = [];
   if (process.env.CHROME_PATH) candidates.push(process.env.CHROME_PATH);
   if (process.env.PLAYWRIGHT_EXECUTABLE_PATH) candidates.push(process.env.PLAYWRIGHT_EXECUTABLE_PATH);
+  // Prefer full system Chrome/Chromium/Edge before chrome-headless-shell so HTML5 Canvas substrates render reliably
+  candidates.push(
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  );
   const pwCache = path.join(os.homedir(), 'Library', 'Caches', 'ms-playwright');
   if (fs.existsSync(pwCache)) {
     for (const entry of fs.readdirSync(pwCache).sort().reverse()) {
-      if (entry.startsWith('chromium_headless_shell-')) {
-        candidates.push(
-          path.join(pwCache, entry, 'chrome-headless-shell-mac-arm64', 'chrome-headless-shell'),
-          path.join(pwCache, entry, 'chrome-mac', 'headless_shell'),
-        );
-      }
       if (entry.startsWith('chromium-')) {
         candidates.push(
           path.join(pwCache, entry, 'chrome-mac-arm64', 'Google Chrome for Testing.app', 'Contents', 'MacOS', 'Google Chrome for Testing'),
           path.join(pwCache, entry, 'chrome-mac', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'),
         );
       }
+      if (entry.startsWith('chromium_headless_shell-')) {
+        candidates.push(
+          path.join(pwCache, entry, 'chrome-headless-shell-mac-arm64', 'chrome-headless-shell'),
+          path.join(pwCache, entry, 'chrome-mac', 'headless_shell'),
+        );
+      }
     }
   }
-  candidates.push(
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-    '/usr/bin/chromium',
-    '/usr/bin/chromium-browser',
-    '/usr/bin/google-chrome',
-  );
   for (const c of candidates) {
     if (c && fs.existsSync(c)) return c;
   }

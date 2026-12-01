@@ -28,12 +28,21 @@ import validate_ir  # noqa: E402
 
 
 class TestYuanPpt(unittest.TestCase):
-    def test_all_10_personas_and_5_families_pass_wcag(self) -> None:
-        self.assertEqual(len(audit_outputs.PERSONAS), 10)
+    def test_all_16_personas_and_8_families_pass_wcag(self) -> None:
+        self.assertEqual(len(audit_outputs.PERSONAS), 16)
         families = {p.get("layout_family") for p in audit_outputs.PERSONAS.values()}
         self.assertEqual(
             families,
-            {"boardroom-editorial", "swiss-grid", "editorial-print", "dark-instrument", "atelier-luxury"},
+            {
+                "boardroom-editorial",
+                "swiss-grid",
+                "editorial-print",
+                "dark-instrument",
+                "atelier-luxury",
+                "architectural-blueprint",
+                "zen-washi",
+                "startup-neo",
+            },
         )
         for pid, p in audit_outputs.PERSONAS.items():
             c_body = audit_outputs.wcag_contrast(p["ink"], p["bg"])
@@ -44,6 +53,27 @@ class TestYuanPpt(unittest.TestCase):
             self.assertGreaterEqual(c_cover, 4.5, f"{pid} cover_ink/cover_bg={c_cover}")
             self.assertGreaterEqual(c_cacc, 4.5, f"{pid} cover_accent/cover_bg={c_cacc}")
             self.assertGreaterEqual(c_acc, 3.0, f"{pid} accent/bg={c_acc}")
+
+    def test_new_families_dual_track_html_and_pptx(self) -> None:
+        base_ir = json.loads((CASES / "b1_commercial_dd.json").read_text(encoding="utf-8"))
+        for pid in ("cobalt-blueprint", "drafting-vellum", "celadon-ink", "cinnabar-scroll", "stripe-studio", "amber-pitch"):
+            ir = json.loads(json.dumps(base_ir))
+            ir["meta"]["persona"] = pid
+            ir["slides"] = ir["slides"][:3]
+            vrep = validate_ir.validate_ir(ir, CASES)
+            self.assertTrue(vrep["ok"], f"{pid} Stage 1 errors: {vrep['p0']}")
+            with tempfile.TemporaryDirectory() as d:
+                tmp = Path(d)
+                hp = tmp / f"{pid}.html"
+                pp = tmp / f"{pid}.pptx"
+                rh = compile_html.compile_html(ir, hp, CASES)
+                rp = compile_pptx.compile_pptx(ir, pp, CASES)
+                self.assertTrue(rh["ok"])
+                self.assertTrue(rp["ok"])
+                self.assertEqual(audit_outputs.audit_pptx(pp)["editable_fidelity"], 1.0)
+                ah = audit_outputs.audit_html(hp, ir)
+                self.assertTrue(ah["ok"], f"{pid} HTML audit errors: {ah['errors']}")
+                self.assertTrue(ah["offline_zero_cdn"])
 
     def test_prose_gate_anti_slop_and_zero_drift(self) -> None:
         slop = "在当今AI飞速发展的时代背景下，这不仅仅是一次更新更是一场质的跃迁，赋能生态闭环。"

@@ -1,14 +1,14 @@
 # Yuan-PPT
 
-[English](README.en.md) · [安装](#安装与依赖) · [视觉与双轨架构](#双轨同源架构与双向改稿) · [5 大版式家族](#5-大结构版式家族与-10-套人格) · [命令行流水线](#确定性命令行流水线) · [质检与评测](#四阶-fail-closed-质检与评测) · [安全边界](SECURITY.md) · [完整技能入口](skills/yuan-ppt/SKILL.md)
+[English](README.en.md) · [安装](#安装与依赖) · [视觉与双轨架构](#双轨同源架构与双向改稿) · [8 大版式家族](#8-大结构版式家族与-16-套人格) · [命令行流水线](#确定性命令行流水线) · [质检与评测](#四阶-fail-closed-质检与评测) · [安全边界](SECURITY.md) · [完整技能入口](skills/yuan-ppt/SKILL.md)
 
-面向 Claude Code、Codex、Cursor 等开放 Agent Skills 宿主的**统一语义 IR 双轨演示文稿技能（`v1.3.0`）**。
+面向 Claude Code、Codex、Cursor 等开放 Agent Skills 宿主的**统一语义 IR 双轨演示文稿技能（`v1.4.0`）**。
 
 用 AI 做演示文稿常卡在两头难：纯 HTML 页面排版自由、交互顺手，但交付客户或团队后无法在 PowerPoint 里继续改字和改图表；直接写脚本生成 `.pptx` 虽然可编辑，版式往往单调呆板，且缺少真实渲染后的溢出与重叠检查。
 
 `yuan-ppt` 用一份无绝对坐标的语义文件（`deck-ir.json`）作为唯一数据源，同源编译三类产物：**原生可编辑 `.pptx`**、**零外部 CDN 的离线单文件 `.html`** 与**可选中文字的矢量 `.pdf`**。审阅者在浏览器中改字或批注后，导出的补丁文件可直接回写 `deck-ir.json`，再同步重编三端文件。
 
-![Yuan-PPT v1.3.0 单语义源双轨编译实渲对照：左为离线交互 HTML，右为 LibreOffice 实渲原生可编辑 PPTX](docs/images/hero-dual-track.png)
+![Yuan-PPT v1.4.0 单语义源双轨编译实渲对照：左为离线交互 HTML，右为 LibreOffice 实渲原生可编辑 PPTX](docs/images/hero-dual-track.png)
 
 > 上图取自仓库公开合成评测用例 [`b1_commercial_dd.json`](skills/yuan-ppt/evals/cases/b1_commercial_dd.json)（`swiss-editorial`，9 页）：单文件 `deck.html` 体积 `124 KB`（零外链），同源 `deck.pptx` 含 `201` 个原生文本框、原生 `<c:chart>` 与表格、`9/9` 页讲者备注，整页贴图数为 `0`（`editableFidelity = 1.0`）。
 
@@ -48,11 +48,11 @@
 - **补丁原子回写**：执行 [`apply_patch.py`](skills/yuan-ppt/scripts/apply_patch.py) 将 `deck-patch.json` 写回 `deck-ir.json` 并加锁标记，随后重编 `.html`、`.pdf` 与 `.pptx`，三端文案保持一致。
 - **零 npm 矢量 PDF**：[`build_pdf_and_qa.mjs`](skills/yuan-ppt/scripts/build_pdf_and_qa.mjs) 直接通过匿名管道（`--remote-debugging-pipe`）调用本机 Chrome/Chromium 导出内嵌字体的 16:9 矢量 PDF，不占用 TCP 端口，退出时自动销毁独立临时配置目录。
 
-## 5 大结构版式家族与 10 套人格
+## 8 大结构版式家族与 16 套人格
 
-[`personas.json`](skills/yuan-ppt/assets/themes/personas.json) 定义了 5 套彼此独立的版式语法、字体配对、表面材质与页眉规则，共 10 套通过 WCAG AA 对比度校验的设计人格。立项时若风格未定，可运行 `init_deck.py audition` 生成 3 套真实内容首屏供挑选。
+[`personas.json`](skills/yuan-ppt/assets/themes/personas.json) 定义了 8 套彼此独立的版式语法、字体配对、表面材质与页眉规则，共 16 套通过 WCAG AA 对比度校验的设计人格。运行 `init_deck.py list-personas` 可列出完整清单；立项时若风格未定，可运行 `init_deck.py audition` 生成 3 套真实内容首屏供挑选。
 
-![Yuan-PPT 5 大结构版式家族与 10 套 WCAG 人格实渲画廊](docs/images/personas-5-families.png)
+![Yuan-PPT 8 大结构版式家族与 16 套 WCAG 人格实渲画廊](docs/images/personas-8-families.png)
 
 | 结构家族 (`layout_family`) | 包含人格 (`persona`) | 版式骨架与材质特征 | 适用场景 |
 | :--- | :--- | :--- | :--- |
@@ -61,6 +61,9 @@
 | **`editorial-print`** | `monocle-print`、`botanical-paper` | 双线刊印报头、典藏暖纸底色与多倍频有机等高流线 | 供应链复盘、行业深研、消费品策略 |
 | **`dark-instrument`** | `technical-sublime`、`keynote-zen` | 防眩光曜石暗底、等宽数字遥测网格与低饱和地平线波阵 | AI 算力战报、基础设施架构评审、大屏 Keynote |
 | **`atelier-luxury`** | `champagne-plum`、`silk-noir` | Didone 衬线双语抬头、纯净签名栏（`editorial-clean`，无投决标签）、多图策展与复合 Bento | 品牌营销全案、消费品画册、作品集与新品发布 |
+| **`architectural-blueprint`** | `cobalt-blueprint`、`drafting-vellum` | 双尺度制图网格（`40px`/`200px`）、四角裁切定位标、游标刻度与 `30°` 等轴测线框底纹 | 硬件与机器人、芯片半导体、新能源与工业制造 |
+| **`zen-washi`** | `celadon-ink`、`cinnabar-scroll` | 暖色宣纸底面、右侧书口线、朱印方章（`editorial-clean`）与宋式水墨叠嶂底纹 | 东方茶饮与康养、文旅策展、ESG 与年度述职 |
+| **`startup-neo`** | `stripe-studio`、`amber-pitch` | `12px` 现代圆角面板、胶囊眉标、紧排无衬线标题与渐变微点波阵底纹 | 融资路演 Pitch Deck、SaaS/AI 发布、Demo Day |
 
 ## 底纹工艺、数据图表与概念结构图
 
@@ -86,7 +89,7 @@
 1. **Stage 1 · IR 契约、凭据与去 AI 味门禁（[`validate_ir.py`](skills/yuan-ppt/scripts/validate_ir.py) + [`prose_gate.py`](skills/yuan-ppt/scripts/prose_gate.py)）**：检出疑似密钥、Token 或私钥立即以退出码 `2` 中止且不回显敏感字串；单次运行报全 Schema、视觉宽度预算与图表契约错误，同时核查证据总账（`fact` / `observation` / `inference` / `illustrative`）和生图提示词外泄；提供 `--draft-ir` 比对改写前后数字、量纲与引用标号 `[N]` 及代码标识符是否零漂移；加 `--check-urls` 可执行防 SSRF 的公开链接探活。
 2. **Stage 2 · OOXML 可编辑深度与 WCAG 探针（[`audit_outputs.py`](skills/yuan-ppt/scripts/audit_outputs.py)）**：逐个校验 `.pptx` 内部 XML 合法性、自定义主题、原生图表/表格/讲者备注数量与 `editableFidelity`，同时检查 `.html` 的离线零外链、WCAG 对比度、快捷键模块与白标状态。
 3. **Stage 3 · 双渲染视觉巡检与自愈包（[`build_pdf_and_qa.mjs`](skills/yuan-ppt/scripts/build_pdf_and_qa.mjs) + [`verify_pptx_visual.py`](skills/yuan-ppt/scripts/verify_pptx_visual.py)）**：无头 Chrome 逐页检查 DOM 溢出、元素重叠、断图与半空死框数；LibreOffice 将 `.pptx` 转为实渲页图并拼接 `pptx-contact-sheet.png` 与 `html-contact-sheet.png`，同时校验 PDF 字体是否可选中，汇总输出 `repair_packet.json`。
-4. **Stage 4 · `PPT-Skill-Bench v1.2` 评分（[`bench_score.py`](skills/yuan-ppt/scripts/bench_score.py)）**：读取前三阶段的真实输出报告与仓库体积（核心技能目录 `29` 个文件 / `~539 KB`，受 [`check_repository.py`](scripts/check_repository.py) 强制限制在 `<= 80` 文件且 `<= 3 MB`），核算四道否决门与八维得分。
+4. **Stage 4 · `PPT-Skill-Bench v1.2` 评分（[`bench_score.py`](skills/yuan-ppt/scripts/bench_score.py)）**：读取前三阶段的真实输出报告与仓库体积（核心技能目录 `29` 个文件 / `~564 KB`，受 [`check_repository.py`](scripts/check_repository.py) 强制限制在 `<= 80` 文件且 `<= 3 MB`），核算四道否决门与八维得分。
 
 ## 明确非目标（Non-Goals）
 
@@ -128,7 +131,8 @@ cp -R yuan-ppt/skills/yuan-ppt "${CODEX_HOME:-$HOME/.codex}/skills/"
 ```bash
 SKILL_DIR="skills/yuan-ppt"
 
-# 1. 新建演示工作区（或用 from-markdown 导入大纲/CSV，或用 ingest_pptx.py 逆向提取存量 PPTX）
+# 1. 查看全部 8 大家族 16 套人格，新建工作区并生成 3 套风格真实首屏试镜
+python3 "$SKILL_DIR/scripts/init_deck.py" list-personas
 python3 "$SKILL_DIR/scripts/init_deck.py" init --dir ./my-deck --title "项目汇报" --persona swiss-editorial
 python3 "$SKILL_DIR/scripts/init_deck.py" audition --ir ./my-deck/deck-ir.json --out-dir ./my-deck/audition
 
@@ -177,9 +181,9 @@ yuan-ppt/
 ├── docs/images/                  # README 实渲配图（全部源自公开 MIT 合成样例）
 ├── scripts/check_repository.py   # 仓库完整性、版本同步、包体上限、隐私路径与 XSS 门禁
 ├── tests/                        # 单元测试套件（含 v1.3 语境解耦、图解、逆向提取与回写回归）
-└── skills/yuan-ppt/              # 可独立分发的技能包（29 文件 / ~539 KB）
+└── skills/yuan-ppt/              # 可独立分发的技能包（29 文件 / ~564 KB）
     ├── SKILL.md                  # 技能主入口与七道硬门
-    ├── assets/                   # deck-ir.schema.json、personas.json（10 人格）、icons.json
+    ├── assets/                   # deck-ir.schema.json、personas.json（16 人格）、icons.json
     ├── references/               # 按需加载规范：叙事真值、视觉人格、OOXML 与评测标准
     ├── scripts/                  # 15 个确定性 Python/Node 编译、审计与评分脚本
     └── evals/                    # B1/B2/B6 合成用例与 run_self_test.py

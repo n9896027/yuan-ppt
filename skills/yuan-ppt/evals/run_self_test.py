@@ -273,7 +273,7 @@ def run_suite(work_dir: Path, ci_mode: bool = False) -> dict[str, Any]:
         for p in PERSONAS.values()
     )
     families = {p.get("layout_family") for p in PERSONAS.values() if p.get("layout_family")}
-    structural_families_ok = len(families) >= 5
+    structural_families_ok = len(families) >= 8
     import chart_engine  # noqa: E402
     chart_funcs = [n for n in dir(chart_engine) if n.startswith("render_") and n not in ("render_single", "render_chart_svg")]
 
@@ -286,7 +286,7 @@ def run_suite(work_dir: Path, ci_mode: bool = False) -> dict[str, Any]:
     repo_r = run_cmd([sys.executable, str(REPO_ROOT / "scripts" / "check_repository.py")])
 
     evidence_bundle: dict[str, Any] = {
-        "subject": "yuan-ppt v1.3.0",
+        "subject": "yuan-ppt v1.4.0",
         "stage1": stage1,
         "stage2": stage2,
         "stage3_html": stage3_html,

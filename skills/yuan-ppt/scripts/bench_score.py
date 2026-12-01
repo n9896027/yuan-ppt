@@ -211,7 +211,7 @@ def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
         else ("blind-competitive-eval + local-runtime" if (runtime_verified and has_blind_eval) else ("local-runtime (self-check capped)" if runtime_verified else "static-plus-cli"))
     )
 
-    subject_label = str(ev.get("subject") or "yuan-ppt v1.3.0")
+    subject_label = str(ev.get("subject") or "yuan-ppt v1.4.0")
     peer_rows = list(ev.get("live_competitor_board") or []) + STATIC_REFERENCE_BENCHMARK
     subj_entry = {"name": subject_label, "stars": 0, "visual_score": visual_100, "total": total, "evidence": evidence_level, "scores": scores, "veto_flags": veto_flags}
     all_rows = peer_rows + [subj_entry]
