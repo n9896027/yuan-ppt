@@ -1,0 +1,86 @@
+{
+  "schema_version": "1.0",
+  "meta": {
+    "title": "Q4 企业云原生平台迁移进展汇报",
+    "subtitle": "严格沿用公司既有母版、字体与色板规范",
+    "audience": "技术管理委员会",
+    "decision_goal": "批准核心交易链路 12 月灰度切流窗口",
+    "persona": "swiss-editorial",
+    "density": "reading-first",
+    "language": "zh-CN",
+    "author": "基础架构部",
+    "date": "2026-11-30",
+    "narrative_framework": "PYRAMID",
+    "white_label": true
+  },
+  "ledger": {
+    "sources": [
+      { "id": "T1", "title": "生产集群 11 月压测监控报表", "evidence_type": "fact", "date": "2026-11-25" }
+    ],
+    "computed_metrics": []
+  },
+  "slides": [
+    {
+      "id": "t01-cover",
+      "role": "cover",
+      "energy": "hero",
+      "action_title": "Q4 核心业务云原生迁移阶段复盘",
+      "subtitle": "母版零破坏承接 · 保留品牌字体与占位体系",
+      "evidence_type": "fact",
+      "source_ids": ["T1"]
+    },
+    {
+      "id": "t02-progress",
+      "role": "executive_summary",
+      "energy": "steady",
+      "action_title": "18 个核心服务已完成容器化，p99 延迟下降 31% 且零 P1 故障",
+      "takeaway": "具备 12 月第一周开启 10% 生产灰度流量的全部前置条件。",
+      "evidence_type": "fact",
+      "source_ids": ["T1"],
+      "bullets": [
+        { "heading": "延迟显著改善", "detail": "订单主链路 p99 由 210ms 降至 145ms" },
+        { "heading": "资源利用率翻倍", "detail": "计算节点平均 CPU 利用率从 22% 提升至 46%" },
+        { "heading": "回滚演练达标", "detail": "全链路一键切回旧集群耗时稳定在 90 秒以内" }
+      ],
+      "speaker_notes": {
+        "purpose": "向技术委员会汇报迁移核心成果",
+        "talk_points": ["压测覆盖双倍峰值流量", "回滚通道每周自动演练"]
+      }
+    },
+    {
+      "id": "t03-compare",
+      "role": "comparison",
+      "energy": "shift",
+      "action_title": "迁移前后关键指标对照：稳定性与成本效率同步抬升",
+      "evidence_type": "fact",
+      "source_ids": ["T1"],
+      "comparison": {
+        "left": {
+          "title": "旧虚拟机架构",
+          "points": ["扩容周期 45 分钟", "平均 CPU 利用率 22%", "单次发布窗口 2 小时"]
+        },
+        "right": {
+          "title": "新云原生平台",
+          "points": ["弹性扩容缩短至 38 秒", "平均 CPU 利用率 46%", "蓝绿无感发布耗时 8 分钟"]
+        }
+      }
+    },
+    {
+      "id": "t04-table",
+      "role": "table_matrix",
+      "energy": "steady",
+      "action_title": "各业务域压测通过情况汇总",
+      "evidence_type": "fact",
+      "source_ids": ["T1"],
+      "table": {
+        "headers": ["业务域", "压测 QPS", "p99 延迟", "错误率", "结论"],
+        "highlight_row": 0,
+        "rows": [
+          ["交易下单", "12,400", "145ms", "0.00%", "通过"],
+          ["库存扣减", "18,900", "62ms", "0.00%", "通过"],
+          ["清结算对账", "4,200", "190ms", "0.01%", "观察中"]
+        ]
+      }
+    }
+  ]
+}

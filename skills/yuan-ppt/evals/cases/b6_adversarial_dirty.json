@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "meta": {
+    "title": "脏数据与对抗输入测试样例",
+    "persona": "executive-navy",
+    "density": "speaker-led",
+    "white_label": true
+  },
+  "ledger": {
+    "sources": []
+  },
+  "slides": [
+    {
+      "id": "d01-bad",
+      "role": "executive_summary",
+      "energy": "steady",
+      "action_title": "市场分析",
+      "subtitle": "在当今人工智能飞速发展的时代背景下，这不仅仅是一次升级更是一场质的跃迁，赋能生态闭环 🚀",
+      "takeaway": "AI Capital Lorem ipsum TODO yuan-ppt",
+      "source_ids": ["MISSING_SOURCE"],
+      "media": {
+        "path": "missing.png",
+        "caption": "Monocle Isometric Zero Text no letters illustration"
+      }
+    }
+  ]
+}

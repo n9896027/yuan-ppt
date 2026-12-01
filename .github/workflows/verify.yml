@@ -1,0 +1,40 @@
+name: Verify yuan-ppt skill package
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  verify:
+    name: Verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up isolated Python venv and minimal PPTX deps
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --quiet --upgrade pip
+          .venv/bin/python -m pip install --quiet python-pptx Pillow lxml
+
+      - name: Run unit tests, repository audit, and end-to-end self-test
+        run: |
+          .venv/bin/python -W error -m unittest discover -s tests -v
+          .venv/bin/python -W error scripts/check_repository.py
+          .venv/bin/python -W error skills/yuan-ppt/evals/run_self_test.py --ci

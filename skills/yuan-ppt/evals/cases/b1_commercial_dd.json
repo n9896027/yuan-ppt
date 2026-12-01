@@ -1,0 +1,283 @@
+{
+  "schema_version": "1.0",
+  "meta": {
+    "title": "区域工商业储能项目尽调与现金流决策评估",
+    "subtitle": "以经审计台账与渠道单单 UE 为锚点，重构首期实缴条件与利润兑现路径",
+    "audience": "投资决策委员会",
+    "decision_goal": "审定首期分期实缴额度与渠道扩张优先级",
+    "persona": "swiss-editorial",
+    "density": "reading-first",
+    "language": "zh-CN",
+    "author": "投资研究组",
+    "date": "2026-11-30",
+    "duration_minutes": 18,
+    "narrative_framework": "SCQA",
+    "white_label": true
+  },
+  "ledger": {
+    "sources": [
+      { "id": "S1", "title": "目标公司 2024–2026 经审计出货台账与税票核对", "evidence_type": "fact", "date": "2026-10-15" },
+      { "id": "S2", "title": "华东 3 省工商业储能峰谷价差公开电价目录", "evidence_type": "fact", "date": "2026-09-01" },
+      { "id": "S3", "title": "主要渠道商访谈与售后维保工单抽样（n=42）", "evidence_type": "observation", "date": "2026-11-05" },
+      { "id": "S4", "title": "36 个月滚动 P&L 与 Tranche Gate 推演模型", "evidence_type": "inference", "date": "2026-11-20" }
+    ],
+    "computed_metrics": [
+      { "key": "revenue_cagr_24_26", "value": "43.8%", "unit": "%", "formula": "(268/130)^(1/2)-1", "source_ids": ["S1"] },
+      { "key": "net_margin_bridge_final", "value": "11.4%", "unit": "%", "formula": "34.2 - 9.6 - 7.8 - 5.4", "source_ids": ["S1", "S4"] }
+    ]
+  },
+  "slides": [
+    {
+      "id": "s01-cover",
+      "role": "cover",
+      "energy": "hero",
+      "narrative_stage": "state",
+      "kicker": "INVESTMENT COMMITTEE BRIEFING",
+      "action_title": "区域工商业储能项目尽调与现金流决策评估",
+      "subtitle": "以经审计台账与渠道单单 UE 为锚点，重构首期实缴条件与利润兑现路径",
+      "evidence_type": "fact",
+      "source_ids": ["S1", "S2"],
+      "speaker_notes": {
+        "purpose": "明确本次投委会的单一决策命题：是否批准分期注资以及首期放款条件。",
+        "talk_points": ["本报告全部核心指标均完成台账核对与确定性验算", "建议采用分期实缴替代原一次性满额出资方案"],
+        "transition": "先用一页呈现投委会核心判决",
+        "minutes": 1.0
+      }
+    },
+    {
+      "id": "s02-summary",
+      "role": "executive_summary",
+      "energy": "steady",
+      "narrative_stage": "insight",
+      "kicker": "EXECUTIVE SUMMARY",
+      "action_title": "建议有条件批准首期 1,800 万元实缴，优先聚焦高价差直销与经销双轨",
+      "takeaway": "放弃低毛利总包垫资模式后，项目盈亏平衡点由第 26 个月前移至第 14 个月。",
+      "evidence_type": "fact",
+      "source_ids": ["S1", "S4"],
+      "kpis": [
+        { "label": "2026E 核实营收", "value": "2.68 亿", "tone": "accent" },
+        { "label": "重塑后净利率", "value": "11.4%", "tone": "positive" },
+        { "label": "首期建议实缴", "value": "1,800 万", "tone": "accent" }
+      ],
+      "bullets": [
+        { "heading": "需求真伪核实", "detail": "华东峰谷价差维持 0.72 元/kWh 以上，回本周期 3.4 年具刚性经济性", "icon": "target", "evidence_type": "fact" },
+        { "heading": "原方案主要暗礁", "detail": "EPC 总包垫资拉长回款至 145 天，吞噬 6.8 个百分点经营现金流", "icon": "shield-alert", "evidence_type": "observation" },
+        { "heading": "分期放款保护", "detail": "设 3 项硬性验收门槛：实缴毛利率 >= 32%、回款周期 <= 60 天、电芯质保背靠背", "icon": "check-circle", "evidence_type": "inference" }
+      ],
+      "speaker_notes": {
+        "purpose": "60 秒内让评委掌握结论、核心证据和风控闸门。",
+        "talk_points": ["不是否决项目，而是重构商业模式与出资节奏", "核心改动是砍掉高垫资总包"],
+        "transition": "先看财务与运营的四项底层硬指标",
+        "minutes": 2.0
+      }
+    },
+    {
+      "id": "s03-kpi-hero",
+      "role": "kpi_hero",
+      "energy": "hero",
+      "narrative_stage": "ground",
+      "kicker": "KEY VERIFIED METRICS",
+      "action_title": "三年出货规模复合增长 43.8%，但渠道回款分化决定真实利润含金量",
+      "takeaway": "高增长背后存在结构性分化，必须按渠道拆解单笔订单贡献。",
+      "evidence_type": "fact",
+      "source_ids": ["S1", "S3"],
+      "kpis": [
+        { "label": "两年营收 CAGR", "value": "43.8%", "delta": "1.30 亿 -> 2.68 亿", "tone": "accent" },
+        { "label": "硬件综合毛利率", "value": "34.2%", "delta": "同比 +2.4 pct", "tone": "positive" },
+        { "label": "平均应收账款周转", "value": "88 天", "delta": "总包渠道高达 145 天", "tone": "negative" },
+        { "label": "单站售后响应", "value": "4.2 小时", "delta": "抽样 42 家客户达标 93%", "tone": "positive" }
+      ],
+      "bullets": [
+        { "heading": "产能利用率 78%", "detail": "现有两条 PACK 产线无需扩建即可支撑 3.5 亿元年出货", "icon": "cpu", "evidence_type": "fact" },
+        { "heading": "电芯锁定长协", "detail": "一线电芯厂季度调价机制覆盖 82% 采购量，缓冲上游波动", "icon": "layers", "evidence_type": "fact" },
+        { "heading": "软件运维粘性", "detail": "EMS 能量管理系统年续费率 89%，贡献稳定高毛利长尾现金流", "icon": "trend-up", "evidence_type": "observation" }
+      ],
+      "speaker_notes": {
+        "purpose": "展示经核验的四个核心经营指标与运营底盘。",
+        "talk_points": ["88 天均值掩盖了渠道分化", "现有产线足够支撑未来 18 个月扩张，不必重资产 CAPEX"],
+        "transition": "下面看过去 5 个季度的规模与增速曲线",
+        "minutes": 2.0
+      }
+    },
+    {
+      "id": "s04-revenue-chart",
+      "role": "chart_insight",
+      "energy": "steady",
+      "narrative_stage": "ground",
+      "kicker": "SCALE & GROWTH",
+      "action_title": "营收连续三年稳步抬升至 2.68 亿元，标准柜占比提高拉动毛利企稳",
+      "takeaway": "增长动能正由一次性示范项目切换为标准化工业园区复购。",
+      "evidence_type": "fact",
+      "source_ids": ["S1"],
+      "chart": {
+        "type": "combo_bar_line",
+        "action_title": "2022–2026E 核实营收与同比增速",
+        "subtitle": "单位：百万元人民币（左轴）｜同比增速 %（右轴）",
+        "categories": ["2022", "2023", "2024", "2025", "2026E"],
+        "bars": [62, 94, 130, 192, 268],
+        "bar_label": "营业收入（百万元）",
+        "line": [38, 51.6, 38.3, 47.7, 39.6],
+        "line_label": "同比增速 (%)",
+        "unit": "M",
+        "cagr": "44.2%",
+        "source": "公司经审计台账 [S1]",
+        "confidence": "高（已核票）"
+      },
+      "bullets": [
+        { "heading": "215kWh 标准柜成主力", "metric": "68%", "detail": "标准柜出货占比由 2024 年 49% 升至 68%，大幅压缩现场调试人天", "icon": "bar-chart", "evidence_type": "fact" },
+        { "heading": "复购订单占比提升", "metric": "34%", "detail": "老工业园区二期扩容贡献超三成新增订单，获客成本下降 27%", "icon": "users", "evidence_type": "observation" },
+        { "heading": "2026E 预测保守口径", "metric": "1.9 亿已签", "detail": "在手框架订单已覆盖全年预测营收的 71%，下修风险可控", "icon": "check-circle", "evidence_type": "inference" }
+      ],
+      "speaker_notes": {
+        "purpose": "证明营收增长不是一次性冲量，而是标准化与复购驱动。",
+        "talk_points": ["右侧三组数据解释为什么增速虽从 48% 回调至 40%，但质量更高", "71% 在手订单提供安全垫"],
+        "transition": "再看这 34.2% 的毛利率最终如何沉淀为 11.4% 净利",
+        "minutes": 2.5
+      }
+    },
+    {
+      "id": "s05-waterfall",
+      "role": "chart_insight",
+      "energy": "shift",
+      "narrative_stage": "ground",
+      "kicker": "MARGIN BRIDGE",
+      "action_title": "全口径拆解：渠道返点与售后维保合计吃掉 17.4 个百分点毛利空间",
+      "takeaway": "压缩非标项目交付损耗与阶梯返点，可在不提价前提下释放 3.2 pct 净利。",
+      "evidence_type": "inference",
+      "source_ids": ["S1", "S4"],
+      "chart": {
+        "type": "waterfall",
+        "action_title": "单台 215kWh 标准柜毛利至净利归因桥（% 营收）",
+        "subtitle": "口径：含税出厂价折算不含税收入基数 = 100%",
+        "steps": [
+          { "label": "硬件毛利", "value": 34.2, "kind": "start" },
+          { "label": "渠道返点", "value": -9.6, "kind": "delta" },
+          { "label": "交付维保", "value": -7.8, "kind": "delta" },
+          { "label": "研发管理", "value": -5.4, "kind": "delta" },
+          { "label": "经营净利", "value": 11.4, "kind": "total" }
+        ],
+        "unit": "%",
+        "source": "单单 UE 模型 [S4]",
+        "confidence": "中（模型验算）"
+      },
+      "bullets": [
+        { "heading": "返点结构可优化", "metric": "-9.6 pct", "detail": "现行固定比例返点缺乏回款挂钩，改按 60 天内回款阶梯兑付可省 1.8 pct", "icon": "dollar", "evidence_type": "inference" },
+        { "heading": "远程诊断降维保", "metric": "-7.8 pct", "detail": "EMS 预警上线后现场派单频次下降 28%，单台年维保费有望压至 5.2%", "icon": "zap", "evidence_type": "observation" }
+      ],
+      "speaker_notes": {
+        "purpose": "拆穿“高毛利必高净利”的错觉，精准指出利润漏斗。",
+        "talk_points": ["34.2% 毛利经过三层扣减剩 11.4%", "最大优化点是回款挂钩返点与远程运维"],
+        "transition": "进一步横向对比四大渠道的单笔订单经济性",
+        "minutes": 2.5
+      }
+    },
+    {
+      "id": "s06-channel-table",
+      "role": "table_matrix",
+      "energy": "steady",
+      "narrative_stage": "ground",
+      "kicker": "CHANNEL UNIT ECONOMICS",
+      "action_title": "四大渠道对比：园区直销与授权经销贡献 84% 净现金流，总包垫资净现值为负",
+      "takeaway": "投后应立停垫资类 EPC 总包，把 80% 销售激励向园区直销与优质经销倾斜。",
+      "evidence_type": "fact",
+      "source_ids": ["S1", "S3", "S4"],
+      "table": {
+        "headers": ["渠道类型", "营收占比", "毛利率", "回款周期", "贡献净利率", "扩张建议"],
+        "highlight_row": 0,
+        "rows": [
+          ["工业园区直销（标柜）", "41%", "38.5%", "42 天", "16.2%", "核心加注"],
+          ["区域授权经销（现款）", "33%", "33.0%", "55 天", "12.4%", "稳步复制"],
+          ["EMC 合同能源分成", "12%", "41.0%", "分期 36 月", "9.8%", "引入融资租赁"],
+          ["EPC 垫资总包工程", "14%", "21.4%", "145 天", "-1.6%", "立即止损退出"]
+        ]
+      },
+      "speaker_notes": {
+        "purpose": "用一张干净对齐的对比表把资源倾斜逻辑拍实。",
+        "talk_points": ["垫资总包看似占 14% 营收，实则扣完资金成本净亏 1.6%", "直销和现款经销是现金牛"],
+        "transition": "据此我们对比原商业计划书与重构后的交易结构",
+        "minutes": 2.0
+      }
+    },
+    {
+      "id": "s07-versus",
+      "role": "versus",
+      "energy": "shift",
+      "narrative_stage": "narrow",
+      "kicker": "PROPOSAL RESTRUCTURING",
+      "action_title": "方案对决：将一次性满额出资重构为双阶段对赌实缴，下档敞口收窄 55%",
+      "takeaway": "重构方案在保留同等上行股权的前提下，把首期极端亏损上限锁死在 1,800 万元以内。",
+      "evidence_type": "inference",
+      "source_ids": ["S4"],
+      "comparison": {
+        "left": {
+          "title": "原提案（不建议直接执行）",
+          "points": [
+            "一次性实缴 4,000 万元，首年重资产扩建新产线",
+            "保留垫资 EPC 总包冲刺 3.5 亿元营收目标",
+            "渠道返点按签约额发放，与实际回款脱钩",
+            "盈亏平衡延后至第 26 个月，现金流安全垫仅 4 个月"
+          ]
+        },
+        "right": {
+          "title": "重构方案（推荐投委会批准）",
+          "points": [
+            "分两期实缴：首期 1,800 万验证回款与标柜毛利，达标再放 2,200 万",
+            "立即停止垫资总包，聚焦华东高价差园区直销与现款经销",
+            "返点与 60 天内实际到账挂钩，EMS 远程运维压降维保费用",
+            "盈亏平衡前移至第 14 个月，现金流安全垫提升至 15 个月"
+          ]
+        }
+      },
+      "speaker_notes": {
+        "purpose": "清晰展示投资团队的增值重构价值，便于投委会直接做二选一决策。",
+        "talk_points": ["左侧 4 条都是现金流杀手", "右侧在不牺牲成长性的前提下将最大回撤减半"],
+        "transition": "最后给出未来 12 个月的分期放款与执行路线图",
+        "minutes": 2.0
+      }
+    },
+    {
+      "id": "s08-roadmap",
+      "role": "process_flow",
+      "energy": "steady",
+      "narrative_stage": "act",
+      "kicker": "TRANCHE EXECUTION",
+      "action_title": "四阶段分期放款路线：每一笔资金严格绑定可审计运营里程碑",
+      "takeaway": "任何单季应收周转超过 75 天或标柜毛利跌破 30%，自动触发二期暂缓机制。",
+      "evidence_type": "inference",
+      "source_ids": ["S4"],
+      "steps": [
+        { "step": "M0–M1", "title": "交割前核验", "detail": "完成税票穿透复核、电芯长协背靠背签署及 EPC 存量项目剥离", "owner": "法务 / 财务尽调" },
+        { "step": "M2–M4", "title": "首期 1,800 万落地", "detail": "聚焦苏浙沪 18 个高电价园区标柜铺货，上线回款挂钩返点制度", "owner": "标的公司 CEO" },
+        { "step": "M5–M8", "title": "Tranche Gate 审计", "detail": "核验连续两季毛利率 >= 32% 且回款 <= 60 天，达标释放二期", "owner": "投后风控组" },
+        { "step": "M9–M12", "title": "区域复制与增值", "detail": "复制至广东/山东高价差省份，提升 EMS 软件续费贡献至 15%", "owner": "华南业务负责人" }
+      ],
+      "speaker_notes": {
+        "purpose": "落到具体时间节点与第一责任人，避免原则性空话。",
+        "talk_points": ["交割前必须先剥离历史垫资包袱", "M5–M8 审计是二期 2,200 万的硬开关"],
+        "transition": "进入最终决议项与证伪红线总结",
+        "minutes": 2.0
+      }
+    },
+    {
+      "id": "s09-closing",
+      "role": "closing",
+      "energy": "hero",
+      "narrative_stage": "leave",
+      "kicker": "DECISION & FALSIFICATION TRIGGERS",
+      "action_title": "批准首期 1,800 万元分期方案，锁定三条熔断红线",
+      "subtitle": "以经审计出货台账与单单 UE 模型为唯一放款依据，任一红线触发即刻启动刚性止损与追偿机制",
+      "evidence_type": "fact",
+      "source_ids": ["S1", "S2", "S4"],
+      "bullets": [
+        { "heading": "红线一（电价）", "detail": "若目标省份峰谷价差连续两季低于 0.55 元/kWh，暂停跨省扩张" },
+        { "heading": "红线二（回款）", "detail": "若新签订单平均回款周期突破 75 天，冻结二期实缴放款" },
+        { "heading": "红线三（质量）", "detail": "若电芯热失控或批量返修率超 1.5%，启动质保追偿条款" }
+      ],
+      "speaker_notes": {
+        "purpose": "明确投委会表决条款与三条客观证伪红线。",
+        "talk_points": ["三条红线全部量化，避免投后扯皮", "请各位委员提出质询意见"],
+        "minutes": 2.0
+      }
+    }
+  ]
+}

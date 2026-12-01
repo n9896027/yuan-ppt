@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+dist/
+output/
+tmp/
+.pytest_cache/
+*.pptx
+*.pdf
+!evals/fixtures/*.pptx

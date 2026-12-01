@@ -1,0 +1,8 @@
+interface:
+  display_name: "Yuan PPT · 统一语义双轨演示系统"
+  short_description: "单一语义IR同源编译原生可编辑PPTX、交互单文件HTML与矢量PDF，内置证据总账、去AI味与视觉巡检"
+  brand_color: "#1E3A8A"
+  default_prompt: "使用 $yuan-ppt 基于我的资料先构建 deck-ir.json 与证据核对，再同源编译原生可编辑 PPTX、离线交互 HTML 与矢量 PDF，并通过四阶视觉质检后交付。"
+
+policy:
+  allow_implicit_invocation: true
