@@ -23,6 +23,8 @@ from typing import Any
 from lxml import etree
 from pptx import Presentation
 
+from deck_security import checked_package, parse_package_xml
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_ROOT = SCRIPT_DIR.parent
 PERSONAS = json.loads((SKILL_ROOT / "assets" / "themes" / "personas.json").read_text(encoding="utf-8"))
@@ -54,15 +56,16 @@ def audit_pptx(pptx_path: Path, original_path: Path | None = None) -> dict[str, 
     missing_rels: list[str] = []
     theme_name = ""
 
-    with zipfile.ZipFile(pptx_path, "r") as zf:
+    with checked_package(pptx_path) as source, zipfile.ZipFile(source) as zf:
+        prs = Presentation(source)
         names = set(zf.namelist())
         if "[Content_Types].xml" not in names or "ppt/presentation.xml" not in names:
             errors.append("Missing core OOXML parts ([Content_Types].xml or ppt/presentation.xml).")
-        for fn in names:
+        for fn in sorted(names):
             if fn.endswith((".xml", ".rels")):
                 xml_files += 1
                 try:
-                    root = etree.fromstring(zf.read(fn))
+                    root = parse_package_xml(zf.read(fn))
                 except Exception as exc:
                     broken_xml.append(f"{fn}: {exc}")
                     continue
@@ -97,7 +100,6 @@ def audit_pptx(pptx_path: Path, original_path: Path | None = None) -> dict[str, 
     if missing_rels:
         errors.append(f"Dangling OOXML relationship targets: {missing_rels[:5]}")
 
-    prs = Presentation(str(pptx_path))
     slide_area = float(prs.slide_width) * float(prs.slide_height)
     slide_count = len(prs.slides)
     text_shapes = 0
@@ -154,7 +156,8 @@ def audit_pptx(pptx_path: Path, original_path: Path | None = None) -> dict[str, 
 
     template_preserved = None
     if original_path and original_path.is_file():
-        orig = Presentation(str(original_path))
+        with checked_package(original_path) as source:
+            orig = Presentation(source)
         orig_layouts = {l.name for l in orig.slide_layouts}
         new_layouts = {l.name for l in prs.slide_layouts}
         template_preserved = orig_layouts.issubset(new_layouts)

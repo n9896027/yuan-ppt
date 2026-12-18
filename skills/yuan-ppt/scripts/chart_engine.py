@@ -235,6 +235,7 @@ def chart_shell(spec: dict[str, Any], theme: dict[str, Any], inner_svg: str, wid
 
 
 def fmt_num(v: float, decimals: int = 1, suffix: str = "") -> str:
+    suffix = esc(suffix)
     if abs(v - round(v)) < 1e-6 and decimals == 0:
         return f"{int(round(v)):,}{suffix}"
     s = f"{v:,.{decimals}f}".rstrip("0").rstrip(".") if decimals > 0 else f"{int(round(v)):,}"
@@ -497,6 +498,8 @@ def render_marimekko(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     pad_l, pad_r, pad_t, pad_b = 42, 16, 26, 44
     pw, ph = w - pad_l - pad_r, h - pad_t - pad_b
     total_size = sum(float(c["size"]) for c in columns)
+    if not math.isfinite(total_size) or total_size <= 0:
+        raise ValueError("Marimekko requires a positive finite total width")
     palette = theme["series"]
 
     seg_names: list[str] = []
@@ -746,6 +749,14 @@ def render_quadrant_biplot(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     return chart_shell(spec, theme, "".join(elems), width=760, canvas_h=h)
 
 
+def chart_color(value: Any, default: str) -> str:
+    if value is None or value == "":
+        return default
+    if not isinstance(value, str) or len(value) != 7 or value[0] != "#" or any(c not in "0123456789abcdefABCDEF" for c in value[1:]):
+        raise ValueError("chart color must be #RRGGBB")
+    return value
+
+
 def render_sankey(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     w, h = 720, 290
     stages: list[list[dict[str, Any]]] = spec["stages"]
@@ -764,7 +775,7 @@ def render_sankey(spec: dict[str, Any], theme: dict[str, Any]) -> str:
         cy = float(pad_t)
         for n_idx, n in enumerate(col):
             nh = max(12.0, (float(n["value"]) / tot) * usable_h)
-            col_hex = n.get("color") or palette[(s_idx * 2 + n_idx) % len(palette)]
+            col_hex = chart_color(n.get("color"), palette[(s_idx * 2 + n_idx) % len(palette)])
             node_box[n["id"]] = {"x": stage_x[s_idx], "y": cy, "h": nh, "val": float(n["value"]), "out_off": 0.0, "in_off": 0.0, "color": col_hex, "label": n["label"], "stage": s_idx}
             cy += nh + gap
 
@@ -780,7 +791,7 @@ def render_sankey(spec: dict[str, Any], theme: dict[str, Any]) -> str:
         dst["in_off"] += dh
         x0, x1 = src["x"] + node_w, dst["x"]
         mx = (x0 + x1) / 2
-        ribbon_col = lk.get("color") or src["color"]
+        ribbon_col = chart_color(lk.get("color"), src["color"])
         path = (
             f"M {x0:.1f},{y0:.1f} C {mx:.1f},{y0:.1f} {mx:.1f},{y1:.1f} {x1:.1f},{y1:.1f} "
             f"L {x1:.1f},{y1 + dh:.1f} C {mx:.1f},{y1 + dh:.1f} {mx:.1f},{y0 + sh:.1f} {x0:.1f},{y0 + sh:.1f} Z"
@@ -1018,7 +1029,7 @@ def render_stacked_100_bar(spec: dict[str, Any], theme: dict[str, Any]) -> str:
         for s_i, seg in enumerate(b["segments"]):
             if abs(float(seg["value"])) <= 0.05:
                 continue
-            col = seg.get("color") or tone_colors.get(seg.get("tone", ""), palette[s_i % len(palette)])
+            col = chart_color(seg.get("color"), tone_colors.get(seg.get("tone", ""), palette[s_i % len(palette)]))
             if (seg["name"], col) not in legend_seen and len(legend_seen) < 8:
                 legend_seen.append((seg["name"], col))
 
@@ -1036,6 +1047,8 @@ def render_stacked_100_bar(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     pad_b = 26 + leg_row * 15
     h = pad_t + pad_b + len(bars) * row_h
     pw = w - pad_l - pad_r
+    if min(pad_l, pad_r) < 0 or pw <= 0:
+        raise ValueError("stacked bars require a positive plot width")
 
     totals = [sum(abs(float(s["value"])) for s in b["segments"]) for b in bars]
     max_x = max(100.0, max(totals) * 1.04)
@@ -1059,7 +1072,7 @@ def render_stacked_100_bar(spec: dict[str, Any], theme: dict[str, Any]) -> str:
             if sv <= 0.05:
                 continue
             sw = max(2.0, x_len(sv))
-            col = seg.get("color") or tone_colors.get(seg.get("tone", ""), palette[s_i % len(palette)])
+            col = chart_color(seg.get("color"), tone_colors.get(seg.get("tone", ""), palette[s_i % len(palette)]))
             elems.append(f'<rect x="{cur_x:.1f}" y="{cy - 9.5:.1f}" width="{sw:.1f}" height="19" fill="{col}" stroke="{theme["surface"]}" stroke-width="1" rx="2"/>')
             if sw >= 34:
                 fg = "#FFFFFF" if rel_luminance(col) < 0.50 else theme["ink"]

@@ -21,6 +21,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from deck_security import asset_path, read_image
+
 from PIL import Image
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
@@ -47,9 +49,9 @@ def _rgb(hex_color: str) -> RGBColor:
 
 
 def _embed_img_uri(path: Path) -> str:
-    ext = path.suffix.lower()
-    mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(ext, "image/jpeg")
-    return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+    mime, data = read_image(path)
+    return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
+
 
 
 def render_diagram_svg(diagram: dict[str, Any], persona_id: str = "champagne-plum", base_dir: Path | None = None) -> str:
@@ -302,7 +304,7 @@ def _svg_storyboard_qa(diag: dict[str, Any], p: dict[str, Any], base_dir: Path |
         fx, fy, fw, fh = coords[fi]
         elems.append(f'<rect x="{fx}" y="{fy}" width="{fw}" height="{fh}" rx="6" fill="{p["surface2"]}" stroke="{p["border"]}" stroke-width="1.5"/>')
         if base_dir and fr.get("path"):
-            mp = (base_dir / str(fr["path"])).resolve()
+            mp = asset_path(base_dir, str(fr["path"]))
             if mp.is_file():
                 uri = _embed_img_uri(mp)
                 elems.append(f'<image href="{uri}" x="{fx}" y="{fy}" width="{fw}" height="{fh}" preserveAspectRatio="xMidYMid slice"/>')
@@ -317,7 +319,7 @@ def _svg_storyboard_qa(diag: dict[str, Any], p: dict[str, Any], base_dir: Path |
     qx, qy, qw, qh = 1045, 20, 610, 368
     elems.append(f'<rect x="{qx}" y="{qy}" width="{qw}" height="{qh}" rx="12" fill="{p["surface2"]}" stroke="{p["border"]}" stroke-width="1.5"/>')
     if base_dir and qa.get("product_image"):
-        qp = (base_dir / str(qa["product_image"])).resolve()
+        qp = asset_path(base_dir, str(qa["product_image"]))
         if qp.is_file():
             elems.append(f'<image href="{_embed_img_uri(qp)}" x="{qx + 30}" y="{qy + 28}" width="76" height="106" preserveAspectRatio="xMidYMid slice"/>')
     elems.append(f'<text x="{qx + 126}" y="{qy + 64}" font-family="{esc(p["font_body_html"])}" font-size="22" font-weight="700" fill="{p["ink"]}">{esc(qa.get("product_name", ""))}</text>')
@@ -542,7 +544,7 @@ def render_diagram_pptx(slide, x: float, y: float, w: float, h: float, diagram: 
             fx, fy, fw, fh = boxes[fi]
             _add_shp(slide, MSO_SHAPE.RECTANGLE, fx, fy, fw, fh, persona["surface2"], persona["border"])
             if base_dir and fr.get("path"):
-                mp = (base_dir / str(fr["path"])).resolve()
+                mp = asset_path(base_dir, str(fr["path"]))
                 if mp.is_file():
                     slide.shapes.add_picture(str(mp), Inches(fx), Inches(fy), width=Inches(fw), height=Inches(fh))
             if fr.get("title") and fi != 1:
@@ -554,7 +556,7 @@ def render_diagram_pptx(slide, x: float, y: float, w: float, h: float, diagram: 
         qw = w - 7.35
         _add_shp(slide, MSO_SHAPE.ROUNDED_RECTANGLE, qx, y + 0.08, qw, 2.68, persona["surface2"], persona["border"])
         if base_dir and qa.get("product_image"):
-            qp = (base_dir / str(qa["product_image"])).resolve()
+            qp = asset_path(base_dir, str(qa["product_image"]))
             if qp.is_file():
                 slide.shapes.add_picture(str(qp), Inches(qx + 0.22), Inches(y + 0.26), width=Inches(0.54), height=Inches(0.78))
         _add_tb(slide, qx + 0.90, y + 0.28, qw - 1.1, 0.32, str(qa.get("product_name", "")), 13.5, persona["ink"], font=f_body, bold=True)

@@ -18,16 +18,22 @@ from pathlib import Path
 from typing import Any
 
 from lxml import etree
+
+from deck_security import asset_path, checked_package, parse_package_xml
 from pptx import Presentation
 from pptx.util import Inches, Pt
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
+from prose_gate import require_clean_ir
 from compile_pptx import PERSONAS, add_native_chart, add_native_table, place_protected_image  # noqa: E402
 
 
 def inspect_template(template_path: Path) -> dict[str, Any]:
-    prs = Presentation(str(template_path))
+    with checked_package(template_path) as source:
+        prs = Presentation(source)
+        with zipfile.ZipFile(source) as archive:
+            theme = archive.read("ppt/theme/theme1.xml") if "ppt/theme/theme1.xml" in archive.namelist() else None
     layouts: list[dict[str, Any]] = []
     for li, layout in enumerate(prs.slide_layouts):
         phs = []
@@ -44,20 +50,19 @@ def inspect_template(template_path: Path) -> dict[str, Any]:
         layouts.append({"index": li, "name": layout.name, "placeholder_count": len(phs), "placeholders": phs})
 
     theme_colors: dict[str, str] = {}
-    with zipfile.ZipFile(template_path, "r") as zf:
-        if "ppt/theme/theme1.xml" in zf.namelist():
-            a_ns = "http://schemas.openxmlformats.org/drawingml/2006/main"
-            root = etree.fromstring(zf.read("ppt/theme/theme1.xml"))
-            clr = root.find(f".//{{{a_ns}}}clrScheme")
-            if clr is not None:
-                for child in clr:
-                    tag = etree.QName(child).localname
-                    srgb = child.find(f"{{{a_ns}}}srgbClr")
-                    sysc = child.find(f"{{{a_ns}}}sysClr")
-                    if srgb is not None and srgb.get("val"):
-                        theme_colors[tag] = "#" + srgb.get("val")
-                    elif sysc is not None and sysc.get("lastClr"):
-                        theme_colors[tag] = "#" + sysc.get("lastClr")
+    if theme is not None:
+        a_ns = "http://schemas.openxmlformats.org/drawingml/2006/main"
+        root = parse_package_xml(theme)
+        clr = root.find(f".//{{{a_ns}}}clrScheme")
+        if clr is not None:
+            for child in clr:
+                tag = etree.QName(child).localname
+                srgb = child.find(f"{{{a_ns}}}srgbClr")
+                sysc = child.find(f"{{{a_ns}}}sysClr")
+                if srgb is not None and srgb.get("val"):
+                    theme_colors[tag] = "#" + srgb.get("val")
+                elif sysc is not None and sysc.get("lastClr"):
+                    theme_colors[tag] = "#" + sysc.get("lastClr")
 
     existing_slides = []
     for si, slide in enumerate(prs.slides, 1):
@@ -116,7 +121,11 @@ def _delete_existing_slides(prs: Presentation) -> int:
 
 
 def fill_template(template_path: Path, ir: dict[str, Any], out_path: Path, base_dir: Path, keep_existing: bool = False) -> dict[str, Any]:
-    prs = Presentation(str(template_path))
+    require_clean_ir(ir)
+    if out_path.resolve() == template_path.resolve() or (out_path.exists() and out_path.samefile(template_path)):
+        raise ValueError("template output must differ from the source")
+    with checked_package(template_path) as source:
+        prs = Presentation(source)
     removed_sample_slides = 0 if keep_existing else _delete_existing_slides(prs)
 
     meta = ir.get("meta") or {}
@@ -163,7 +172,7 @@ def fill_template(template_path: Path, ir: dict[str, Any], out_path: Path, base_
         elif role == "chart_insight" and s.get("chart"):
             add_native_chart(slide, 0.7, 1.80, w_in - 1.4, h_in - 2.55, s["chart"], persona)
         elif role == "figure_explainer" and s.get("media") and s["media"].get("path"):
-            mpath = (base_dir / s["media"]["path"]).resolve()
+            mpath = asset_path(base_dir, s["media"]["path"])
             if mpath.is_file():
                 place_protected_image(slide, mpath, 0.7, 1.85, (w_in - 1.6) * 0.48, h_in - 2.7, s["media"].get("composition"))
             if body_phs and s.get("bullets"):

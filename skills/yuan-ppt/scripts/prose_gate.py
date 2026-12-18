@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import unicodedata
 import sys
 from pathlib import Path
 from typing import Any
@@ -62,6 +63,37 @@ def scan_secrets_text(text: str, source_label: str = "<input>") -> list[dict[str
             if pat.search(line):
                 hits.append({"source": source_label, "line": lineno, "rule": name})
     return hits
+
+
+SENSITIVE_FIELDS = {"apikey", "secretkey", "accesstoken", "privatekey", "clientsecret", "password"}
+
+
+def scan_secrets_ir(value: Any) -> list[dict[str, Any]]:
+    hits = []
+    pending = [value]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            for key, field_value in node.items():
+                hits.extend(scan_secrets_text(key, "JSON key"))
+                field = re.sub(r"[^a-z0-9]", "", key.casefold())
+                if field in SENSITIVE_FIELDS and field_value:
+                    hits.append({"source": "JSON data", "rule": "sensitive_field"})
+                pending.append(field_value)
+        elif isinstance(node, list):
+            pending.extend(node)
+        elif isinstance(node, str):
+            hits.extend(scan_secrets_text(unicodedata.normalize("NFKC", node), "JSON string"))
+    return hits
+
+
+def require_clean_ir(ir: Any) -> None:
+    if scan_secrets_ir(ir):
+        raise ValueError("credential detected in IR")
+
+
+def scan_input_secrets(raw: str, source: str, *, is_json: bool) -> list[dict[str, Any]]:
+    return scan_secrets_text(raw, source) or (scan_secrets_ir(json.loads(raw)) if is_json else [])
 
 
 def scan_prose(text: str) -> dict[str, Any]:
@@ -175,7 +207,7 @@ def main() -> None:
     args = p.parse_args()
     if args.cmd == "scan":
         raw = args.path.read_text(encoding="utf-8")
-        sec = scan_secrets_text(raw, args.path.name)
+        sec = scan_input_secrets(raw, args.path.name, is_json=args.path.suffix.lower() == ".json")
         if sec:
             print(json.dumps({"ok": False, "reason": "credential_detected", "hits": sec}, ensure_ascii=False, indent=2))
             sys.exit(2)
@@ -189,7 +221,7 @@ def main() -> None:
         raw_b = args.before.read_text(encoding="utf-8")
         raw_a = args.after.read_text(encoding="utf-8")
         for lbl, content in ((args.before.name, raw_b), (args.after.name, raw_a)):
-            sec = scan_secrets_text(content, lbl)
+            sec = scan_input_secrets(content, lbl, is_json=Path(lbl).suffix.lower() == ".json")
             if sec:
                 print(json.dumps({"ok": False, "reason": "credential_detected", "hits": sec}, ensure_ascii=False, indent=2))
                 sys.exit(2)

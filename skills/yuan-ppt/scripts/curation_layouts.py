@@ -16,6 +16,8 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
+from deck_security import asset_path, read_image
+
 from PIL import Image, ImageDraw
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
@@ -59,12 +61,12 @@ def _hex_mix(c1: str, c2: str, t: float) -> str:
 def _img_uri(base_dir: Path, rel_path: str | None) -> str:
     if not rel_path:
         return ""
-    p = (base_dir / str(rel_path)).resolve()
+    p = asset_path(base_dir, str(rel_path))
     if not p.is_file():
         return ""
-    ext = p.suffix.lower()
-    mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(ext, "image/png")
-    return f"data:{mime};base64," + base64.b64encode(p.read_bytes()).decode("ascii")
+    mime, data = read_image(p)
+    return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
+
 
 
 def _circle_crop_png(img_path: Path, size_px: int = 960) -> BytesIO:
@@ -574,7 +576,8 @@ def render_body_curation_html(s: dict[str, Any], base_dir: Path, split_metric_fn
         ch = s.get("chart") or {}
         cats = ch.get("categories") or []
         vals = [float(v) for v in (ch.get("bars") or [])]
-        vmax = max(vals) if vals else 1.0
+        vmax = max(vals, default=0.0)
+        scale = vmax if vmax > 0 else 1.0
         p_list = []
         for ph in photos:
             ph_u = _img_uri(base_dir, ph.get("path"))
@@ -586,7 +589,7 @@ def render_body_curation_html(s: dict[str, Any], base_dir: Path, split_metric_fn
             for st in steps
         )
         bars_h = "".join(
-            f'<div class="brev-col{" is-peak" if v == vmax else ""}"><strong>{v:.2f}</strong><i style="height:{max(14, round(v / vmax * 76))}px"></i><span>{esc(c)}</span></div>'
+            f'<div class="brev-col{" is-peak" if v == vmax else ""}"><strong>{v:.2f}</strong><i style="height:{max(14, round(v / scale * 76))}px"></i><span>{esc(c)}</span></div>'
             for c, v in zip(cats, vals)
         )
         return f'''<div class="bento-case">
@@ -640,8 +643,8 @@ def render_full_slide_curation_pptx(slide, s: dict[str, Any], meta: dict[str, An
         lw = 4.70
         rw = SLIDE_W - lw
         hm = s.get("hero_media") or {}
-        if hm.get("path") and (base_dir / hm["path"]).is_file():
-            _place_pic_cover(slide, (base_dir / hm["path"]).resolve(), 0, 0, lw, SLIDE_H)
+        if hm.get("path") and asset_path(base_dir, hm["path"]).is_file():
+            _place_pic_cover(slide, asset_path(base_dir, hm["path"]), 0, 0, lw, SLIDE_H)
         else:
             add_rect(slide, 0, 0, lw, SLIDE_H, persona["surface2"])
         add_tb(slide, 0.66, 0.48, 3.6, 0.36, str(s.get("kicker") or "品牌增长方法与项目案例"), 13.0, persona["muted"], font=f_body)
@@ -669,8 +672,8 @@ def render_full_slide_curation_pptx(slide, s: dict[str, Any], meta: dict[str, An
                 r_i, c_i = divmod(li, 4)
                 cx = rx + 1.25 + c_i * cw
                 cy = gy + 0.10 + r_i * 0.78
-                if lg.get("path") and (base_dir / lg["path"]).is_file():
-                    _place_pic_contain(slide, (base_dir / lg["path"]).resolve(), cx + 0.18, cy, cw - 0.36, 0.42)
+                if lg.get("path") and asset_path(base_dir, lg["path"]).is_file():
+                    _place_pic_contain(slide, asset_path(base_dir, lg["path"]), cx + 0.18, cy, cw - 0.36, 0.42)
                 add_tb(slide, cx, cy + 0.44, cw, 0.24, str(lg.get("name", "")), 9.5, persona["muted"], font=f_body, align=PP_ALIGN.CENTER)
             gy += gh
         add_rule(slide, rx, gy, riw, 0.75, persona["border"])
@@ -679,7 +682,7 @@ def render_full_slide_curation_pptx(slide, s: dict[str, Any], meta: dict[str, An
 
     if role in ("quote_thesis", "big_statement") and s.get("hero_media") and s["hero_media"].get("path"):
         set_bg(slide, persona["bg"])
-        hm_p = (base_dir / s["hero_media"]["path"]).resolve()
+        hm_p = asset_path(base_dir, s["hero_media"]["path"])
         if hm_p.is_file():
             _place_pic_cover(slide, hm_p, 8.95, 0, SLIDE_W - 8.95, SLIDE_H)
         lines = s.get("statement_lines") or [s.get("action_title", ""), s.get("subtitle", "")]
@@ -690,7 +693,7 @@ def render_full_slide_curation_pptx(slide, s: dict[str, Any], meta: dict[str, An
 
     if role == "closing" and s.get("hero_media") and s["hero_media"].get("path"):
         set_bg(slide, persona["bg"])
-        hm_p = (base_dir / s["hero_media"]["path"]).resolve()
+        hm_p = asset_path(base_dir, s["hero_media"]["path"])
         if hm_p.is_file():
             circ_io = _circle_crop_png(hm_p, size_px=960)
             slide.shapes.add_picture(circ_io, Inches(7.55), Inches(0.56), width=Inches(5.12), height=Inches(5.12))
@@ -733,11 +736,11 @@ def render_body_curation_pptx(slide, s: dict[str, Any], top_y: float, avail_h: f
                 cx = MARGIN_X + bi * (cw + 0.38)
                 col_imgs = [it for it in items if int(it.get("col", bi)) == bi][:2]
                 if len(col_imgs) == 2:
-                    p1, p2 = (base_dir / col_imgs[0]["path"]).resolve(), (base_dir / col_imgs[1]["path"]).resolve()
+                    p1, p2 = asset_path(base_dir, col_imgs[0]["path"]), asset_path(base_dir, col_imgs[1]["path"])
                     _place_pic_cover(slide, p1, cx, top_y, cw * 0.48, 1.88)
                     _place_pic_cover(slide, p2, cx + cw * 0.51, top_y + 0.16, cw * 0.49, 1.78)
                 elif len(col_imgs) == 1:
-                    _place_pic_cover(slide, (base_dir / col_imgs[0]["path"]).resolve(), cx, top_y, cw, 1.94)
+                    _place_pic_cover(slide, asset_path(base_dir, col_imgs[0]["path"]), cx, top_y, cw, 1.94)
                 if col_imgs and col_imgs[0].get("caption"):
                     add_tb(slide, cx, top_y + 2.02, cw, 0.24, str(col_imgs[0]["caption"]), 9.5, persona["muted"], font=f_body)
                 add_tb(slide, cx, top_y + 2.34, 0.48, 0.50, chr(65 + bi), 26.0, persona["accent"], font=f_head)
@@ -758,11 +761,11 @@ def render_body_curation_pptx(slide, s: dict[str, Any], top_y: float, avail_h: f
                 has_sub = bool(b.get("sub_metric"))
                 if has_sub and len(col_imgs) == 2:
                     for ii, im in enumerate(col_imgs):
-                        _place_pic_cover(slide, (base_dir / im["path"]).resolve(), cx + ii * (cw * 0.32), top_y + 1.02, cw * 0.30, 1.54)
+                        _place_pic_cover(slide, asset_path(base_dir, im["path"]), cx + ii * (cw * 0.32), top_y + 1.02, cw * 0.30, 1.54)
                     add_tb(slide, cx + cw * 0.66, top_y + 1.14, cw * 0.34, 1.25, f"{b.get('badge_note','')}\n{b.get('sub_metric','')}", 10.2, persona["accent"], font=f_body, bold=True)
                 else:
                     for ii, im in enumerate(col_imgs):
-                        _place_pic_cover(slide, (base_dir / im["path"]).resolve(), cx + ii * (cw * 0.48), top_y + 1.02, cw * 0.45, 1.56)
+                        _place_pic_cover(slide, asset_path(base_dir, im["path"]), cx + ii * (cw * 0.48), top_y + 1.02, cw * 0.45, 1.56)
                     if has_sub:
                         add_tb(slide, cx + cw * 0.48, top_y + 1.18, cw * 0.52, 1.15, f"{b.get('badge_note','')}\n{b.get('sub_metric','')}", 11.0, persona["accent"], font=f_body, bold=True)
                 add_tb(slide, cx, top_y + 2.72, cw, 0.72, str(b.get("detail", "")), 11.5, persona["ink"], font=f_body)
@@ -781,7 +784,7 @@ def render_body_curation_pptx(slide, s: dict[str, Any], top_y: float, avail_h: f
         if variant == "split_chronology":
             lead_im = items[0] if items else {}
             if lead_im.get("path"):
-                _place_pic_cover(slide, (base_dir / lead_im["path"]).resolve(), MARGIN_X, top_y + 0.12, 4.2, 2.72)
+                _place_pic_cover(slide, asset_path(base_dir, lead_im["path"]), MARGIN_X, top_y + 0.12, 4.2, 2.72)
             add_tb(slide, MARGIN_X, top_y + 2.98, 4.2, 0.34, str(lead_im.get("title", "")), 14.0, persona["ink"], font=f_body, bold=True)
             add_tb(slide, MARGIN_X, top_y + 3.34, 4.2, 0.48, str(lead_im.get("caption", "")), 10.5, persona["muted"], font=f_body)
             rx = MARGIN_X + 4.72
@@ -794,7 +797,7 @@ def render_body_curation_pptx(slide, s: dict[str, Any], top_y: float, avail_h: f
                 logos = b.get("logos") or []
                 if logos:
                     for li, lp in enumerate(logos[:3]):
-                        _place_pic_contain(slide, (base_dir / lp).resolve(), rx + rw - 3.3 + li * 1.1, ry + 0.18, 0.92, 0.42)
+                        _place_pic_contain(slide, asset_path(base_dir, lp), rx + rw - 3.3 + li * 1.1, ry + 0.18, 0.92, 0.42)
                 elif b.get("metric"):
                     add_tb(slide, rx + rw - 2.8, ry + 0.08, 2.8, 0.62, str(b["metric"]), 28.0, persona["ink"], font=f_head, bold=True, align=PP_ALIGN.RIGHT)
                 elif b.get("right_note"):
@@ -811,7 +814,7 @@ def render_body_curation_pptx(slide, s: dict[str, Any], top_y: float, avail_h: f
         cur_x = MARGIN_X
         for ii, im in enumerate(items[:n_im]):
             iw = usable_w * (weights[ii] / w_sum)
-            _place_pic_bottom_contain(slide, (base_dir / im["path"]).resolve(), cur_x, top_y - 0.04, iw, gh)
+            _place_pic_bottom_contain(slide, asset_path(base_dir, im["path"]), cur_x, top_y - 0.04, iw, gh)
             if im.get("caption"):
                 add_tb(slide, cur_x, top_y + gh + 0.05, iw, 0.24, str(im["caption"]), 9.5, persona["muted"], font=f_body)
             cur_x += iw + 0.28
@@ -840,7 +843,7 @@ def render_body_curation_pptx(slide, s: dict[str, Any], top_y: float, avail_h: f
         sw = (CONTENT_W - 0.56) / 3.0
         for si, sm in enumerate(samples):
             sx = MARGIN_X + si * (sw + 0.28)
-            _place_pic_cover(slide, (base_dir / sm["path"]).resolve(), sx, top_y, sw, 1.42)
+            _place_pic_cover(slide, asset_path(base_dir, sm["path"]), sx, top_y, sw, 1.42)
             add_tb(slide, sx, top_y + 1.48, sw, 0.24, str(sm.get("caption", "")), 9.5, persona["muted"], font=f_body)
         my = top_y + 1.92
         add_rule(slide, MARGIN_X, my - 0.08, CONTENT_W, 0.75, persona["border"])
@@ -851,8 +854,8 @@ def render_body_curation_pptx(slide, s: dict[str, Any], top_y: float, avail_h: f
             add_tb(slide, mx, my + 0.48, mw, 0.24, str(m.get("zh_name", "")), 11.5, persona["muted"], font=f_body)
             add_tb(slide, mx, my + 0.82, mw, 0.32, str(m.get("role", "")), 14.0, persona["ink"], font=f_body, bold=True)
             add_tb(slide, mx, my + 1.20, mw, 0.72, str(m.get("bio", "")), 11.0, persona["muted"], font=f_body)
-            if m.get("logo_path") and (base_dir / m["logo_path"]).is_file():
-                _place_pic_contain(slide, (base_dir / m["logo_path"]).resolve(), mx, my + 2.02, 0.95, 0.36)
+            if m.get("logo_path") and asset_path(base_dir, m["logo_path"]).is_file():
+                _place_pic_contain(slide, asset_path(base_dir, m["logo_path"]), mx, my + 2.02, 0.95, 0.36)
         return True
 
     if role == "composite_bento":
@@ -865,7 +868,7 @@ def render_body_curation_pptx(slide, s: dict[str, Any], top_y: float, avail_h: f
         pw_i = (rw - 0.36) / 3.0
         for pi, ph in enumerate(photos):
             px = rx + pi * (pw_i + 0.18)
-            _place_pic_cover(slide, (base_dir / ph["path"]).resolve(), px, top_y + 0.08, pw_i, 1.44)
+            _place_pic_cover(slide, asset_path(base_dir, ph["path"]), px, top_y + 0.08, pw_i, 1.44)
             add_tb(slide, px, top_y + 1.56, pw_i, 0.24, str(ph.get("caption", "")), 9.2, persona["muted"], font=f_body)
         steps = (s.get("steps") or [])[:4]
         ty = top_y + 2.12
@@ -890,11 +893,12 @@ def render_body_curation_pptx(slide, s: dict[str, Any], top_y: float, avail_h: f
         add_tb(slide, MARGIN_X, by + 0.38, 3.6, 0.42, str(ch.get("subtitle", "")), 9.0, persona["muted"], font=f_body)
         cats = ch.get("categories") or []
         vals = [float(v) for v in (ch.get("bars") or [])]
-        vmax = max(vals) if vals else 1.0
+        vmax = max(vals, default=0.0)
+        scale = vmax if vmax > 0 else 1.0
         bw_slot = rw / max(len(vals), 1)
         for vi, (cat, val) in enumerate(zip(cats, vals)):
             bx = rx + vi * bw_slot + bw_slot * 0.28
-            bh = max(0.10, (val / vmax) * 0.56)
+            bh = max(0.10, (val / scale) * 0.56)
             bcol = persona["accent"] if val == vmax else _hex_mix(persona["bg"], persona["accent"], 0.42)
             add_rect(slide, bx, by + 0.76 - bh, bw_slot * 0.44, bh, bcol)
             add_tb(slide, rx + vi * bw_slot, by + 0.76 - bh - 0.22, bw_slot, 0.20, f"{val:.2f}", 10.0, persona["ink"], font=f_body, bold=True, align=PP_ALIGN.CENTER)

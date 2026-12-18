@@ -12,45 +12,50 @@ from __future__ import annotations
 import argparse
 import copy
 import json
-import sys
+import re
+import tempfile
 from pathlib import Path
 from typing import Any
+
+from prose_gate import require_clean_ir
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_ROOT = SCRIPT_DIR.parent
 PERSONAS = json.loads((SKILL_ROOT / "assets" / "themes" / "personas.json").read_text(encoding="utf-8"))
 
 
+EDITABLE_FIELDS = {"action_title", "subtitle", "takeaway"}
+EDITABLE_ITEMS = {
+    "bullets": {"heading", "detail", "metric"},
+    "kpis": {"label", "value", "delta"},
+    "steps": {"title", "detail"},
+}
+ITEM_PATH = re.compile(r"(bullets|kpis|steps)\[([0-9]{1,6})\]\.([a-z_]+)")
+
+
 def set_nested_field(slide: dict[str, Any], field_path: str, value: Any) -> bool:
-    """Apply safe dotted/indexed field path like 'action_title', 'bullets[0].detail', 'kpis[1].value'."""
-    parts = [p for p in field_path.replace("]", "").split(".") if p]
-    cur: Any = slide
-    for idx, part in enumerate(parts):
-        is_last = idx == len(parts) - 1
-        if "[" in part:
-            key, raw_i = part.split("[", 1)
-            arr_i = int(raw_i)
-            if not isinstance(cur, dict) or key not in cur or not isinstance(cur[key], list):
-                return False
-            if arr_i < 0 or arr_i >= len(cur[key]):
-                return False
-            if is_last:
-                cur[key][arr_i] = value
-                return True
-            cur = cur[key][arr_i]
-        else:
-            if not isinstance(cur, dict):
-                return False
-            if is_last:
-                cur[part] = value
-                return True
-            if part not in cur or not isinstance(cur[part], (dict, list)):
-                cur[part] = {}
-            cur = cur[part]
-    return False
+    if not isinstance(value, str):
+        return False
+    if field_path in EDITABLE_FIELDS:
+        slide[field_path] = value
+        return True
+    match = ITEM_PATH.fullmatch(field_path)
+    if match is None:
+        return False
+    name, raw_index, field = match.groups()
+    items = slide.get(name) or []
+    index = int(raw_index)
+    if field not in EDITABLE_ITEMS[name] or not isinstance(items, list) or index >= len(items) or not isinstance(items[index], dict):
+        return False
+    items[index][field] = value
+    return True
 
 
 def apply_patch(ir: dict[str, Any], patch: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    if patch.get("schema_version", "1.0") != "1.0":
+        raise ValueError("unsupported patch schema version")
+    require_clean_ir(ir)
+    require_clean_ir(patch)
     updated = copy.deepcopy(ir)
     applied_edits = 0
     applied_comments = 0
@@ -121,9 +126,16 @@ def main() -> None:
     updated, summary = apply_patch(ir, patch)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = args.out.with_suffix(args.out.suffix + ".tmp")
-    tmp.write_text(json.dumps(updated, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(args.out)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=args.out.parent, delete=False) as fp:
+            tmp = Path(fp.name)
+            json.dump(updated, fp, ensure_ascii=False, indent=2, allow_nan=False)
+            fp.write("\\n")
+        tmp.replace(args.out)
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
     print(json.dumps(summary, ensure_ascii=False, indent=2))
 
 

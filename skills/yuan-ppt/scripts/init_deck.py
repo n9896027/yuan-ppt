@@ -15,6 +15,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from prose_gate import require_clean_ir, scan_secrets_text
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_ROOT = SCRIPT_DIR.parent
 PERSONAS = json.loads((SKILL_ROOT / "assets" / "themes" / "personas.json").read_text(encoding="utf-8"))
@@ -104,7 +105,10 @@ def starter_ir(title: str, persona: str = "executive-navy", density: str = "read
 
 
 def parse_markdown_to_ir(md_path: Path, persona: str, density: str, csv_path: Path | None = None) -> dict[str, Any]:
-    lines = md_path.read_text(encoding="utf-8").splitlines()
+    markdown = md_path.read_text(encoding="utf-8")
+    if scan_secrets_text(markdown, "Markdown"):
+        raise ValueError("credential detected in Markdown")
+    lines = markdown.splitlines()
     deck_title = md_path.stem.replace("-", " ").replace("_", " ").strip() or "演示文稿"
     sections: list[dict[str, Any]] = []
     cur: dict[str, Any] | None = None
@@ -156,6 +160,7 @@ def parse_markdown_to_ir(md_path: Path, persona: str, density: str, csv_path: Pa
     if csv_path and csv_path.is_file():
         with csv_path.open(encoding="utf-8", newline="") as fp:
             rows = list(csv.reader(fp))
+        require_clean_ir(rows)
         if len(rows) >= 2:
             headers = rows[0]
             data_rows = rows[1:7]

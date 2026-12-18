@@ -20,9 +20,13 @@ import json
 import math
 import re
 import zipfile
+from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any
+
+from deck_security import asset_path
+from prose_gate import require_clean_ir
 
 THRESHOLD_RE = re.compile(
     r"(?:(<=?|>=?|低于|突破|高于|超过|超|跌破)\s*([\d,]+(?:\.\d+)?)\s*(元/[A-Za-z]+|pct|%|天|个月|小时|万|亿))"
@@ -42,6 +46,7 @@ from lxml import etree
 from PIL import Image, ImageDraw
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData, XyChartData
+from xlsxwriter import Workbook
 from pptx.dml.color import RGBColor
 from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION
 from pptx.enum.shapes import MSO_SHAPE
@@ -460,13 +465,13 @@ def add_header_and_footer(slide, s: dict[str, Any], meta: dict[str, Any], person
     is_clean = chrome_mode == "editorial-clean"
 
     if is_clean and (s.get("display_en") or s.get("brand_logo")):
-        if s.get("brand_logo") and base_dir and (base_dir / str(s["brand_logo"])).is_file():
-            place_protected_image(slide, (base_dir / str(s["brand_logo"])).resolve(), MARGIN_X, 0.36, 2.35, 0.56, None)
+        if s.get("brand_logo") and base_dir and asset_path(base_dir, str(s["brand_logo"])).is_file():
+            place_protected_image(slide, asset_path(base_dir, str(s["brand_logo"])), MARGIN_X, 0.36, 2.35, 0.56, None)
         else:
             add_textbox(slide, MARGIN_X - 0.03, 0.28, 6.4, 0.78, str(s.get("display_en") or ""), 44.0, persona["ink"], font=persona["font_head_pptx"], margin=0)
         zh_x = MARGIN_X
-        if s.get("inline_logo") and base_dir and (base_dir / str(s["inline_logo"])).is_file():
-            place_protected_image(slide, (base_dir / str(s["inline_logo"])).resolve(), MARGIN_X, 1.13, 1.05, 0.24, None)
+        if s.get("inline_logo") and base_dir and asset_path(base_dir, str(s["inline_logo"])).is_file():
+            place_protected_image(slide, asset_path(base_dir, str(s["inline_logo"])), MARGIN_X, 1.13, 1.05, 0.24, None)
             zh_x = MARGIN_X + 1.14
         add_textbox(slide, zh_x, 1.08, 8.45 - (zh_x - MARGIN_X), 0.44, str(s.get("action_title", "")), 16.5 if s.get("inline_logo") else 18.0, persona["muted"], font=persona["font_body_pptx"], bold=True, margin=0)
 
@@ -592,6 +597,26 @@ def add_native_table(slide, x: float, y: float, w: float, h: float, headers: lis
         add_rect(slide, x, y + row_h * (highlight_row + 1), 0.06, row_h, persona["accent"])
 
 
+class LiteralChartWorkbook:
+    """Keep labels as text and exclude the build clock from the chart workbook."""
+
+    @property
+    def xlsx_blob(self):
+        stream = BytesIO()
+        with Workbook(stream, {"in_memory": True, "strings_to_formulas": False, "strings_to_urls": False}) as workbook:
+            workbook.set_properties({"created": datetime(2000, 1, 1)})
+            self._workbook_writer._populate_worksheet(workbook, workbook.add_worksheet())
+        return stream.getvalue()
+
+
+class LiteralCategoryChartData(LiteralChartWorkbook, CategoryChartData):
+    pass
+
+
+class LiteralXyChartData(LiteralChartWorkbook, XyChartData):
+    pass
+
+
 def add_native_chart(slide, x: float, y: float, w: float, h: float, chart_spec: dict[str, Any], persona: dict[str, Any]) -> None:
     ctype = str(chart_spec.get("type") or chart_spec.get("chart_type") or "combo_bar_line").lower()
     series_colors = persona["series"]
@@ -610,7 +635,7 @@ def add_native_chart(slide, x: float, y: float, w: float, h: float, chart_spec: 
 
     if ctype in ("combo_bar_line", "bar", "column", "grouped_bar", "line"):
         cats = [str(c) for c in (chart_spec.get("categories") or chart_spec.get("labels") or [])]
-        cd = CategoryChartData()
+        cd = LiteralCategoryChartData()
         cd.categories = cats
         if chart_spec.get("bars"):
             cd.add_series(str(chart_spec.get("bar_label") or "主指标"), [float(v) for v in chart_spec["bars"]])
@@ -703,7 +728,7 @@ def add_native_chart(slide, x: float, y: float, w: float, h: float, chart_spec: 
     if ctype == "stacked_100_bar":
         items = chart_spec.get("items") or chart_spec.get("channels") or []
         segs = chart_spec.get("segments") or []
-        cd = CategoryChartData()
+        cd = LiteralCategoryChartData()
         cd.categories = [str(it.get("label") or it.get("name") or "") for it in items]
         if segs:
             for seg in segs:
@@ -733,7 +758,7 @@ def add_native_chart(slide, x: float, y: float, w: float, h: float, chart_spec: 
 
     if ctype in ("tornado", "diverging_bar"):
         items = chart_spec.get("items") or []
-        cd = CategoryChartData()
+        cd = LiteralCategoryChartData()
         cd.categories = [str(it.get("label", "")) for it in items]
         if any("low" in it and "high" in it for it in items):
             cd.add_series("下行冲击", [float(it.get("low", 0)) for it in items])
@@ -757,7 +782,7 @@ def add_native_chart(slide, x: float, y: float, w: float, h: float, chart_spec: 
 
     if ctype == "quadrant_biplot":
         pts = chart_spec.get("points") or []
-        xd = XyChartData()
+        xd = LiteralXyChartData()
         s0 = xd.add_series(str(chart_spec.get("series_label") or "定位分布"))
         for pt in pts:
             s0.add_data_point(float(pt.get("x", 0)), float(pt.get("y", 0)))
@@ -1180,8 +1205,8 @@ def render_slide_body(slide, s: dict[str, Any], meta: dict[str, Any], persona: d
                 cy = top_y + r_i * (rh_k + 0.24)
                 add_rule(slide, cx, cy, cw, 1.2, active_p["border"])
                 add_textbox(slide, cx, cy + 0.12, cw - 1.2, 0.24, str(k.get("label", "")), 10.5, active_p["muted"], font=active_p["font_body_pptx"], bold=True, margin=0)
-                if k.get("logo_path") and (base_dir / str(k["logo_path"])).is_file():
-                    place_protected_image(slide, (base_dir / str(k["logo_path"])).resolve(), cx + cw - 1.15, cy + 0.10, 1.10, 0.26, None)
+                if k.get("logo_path") and asset_path(base_dir, str(k["logo_path"])).is_file():
+                    place_protected_image(slide, asset_path(base_dir, str(k["logo_path"])), cx + cw - 1.15, cy + 0.10, 1.10, 0.26, None)
                 add_textbox(slide, cx, cy + 0.42, cw, 0.72, str(k.get("value", "")), 36.0, active_p["ink"], font=active_p["font_head_pptx"], bold=True, margin=0)
                 if k.get("delta"):
                     add_textbox(slide, cx, cy + 1.22, cw, rh_k - 1.32, str(k["delta"]), 11.0, active_p["muted"], font=active_p["font_body_pptx"], line_spacing=1.28, margin=0)
@@ -1317,7 +1342,7 @@ def render_slide_body(slide, s: dict[str, Any], meta: dict[str, Any], persona: d
         return
 
     if role == "figure_explainer" and s.get("media") and s["media"].get("path"):
-        mpath = (base_dir / s["media"]["path"]).resolve()
+        mpath = asset_path(base_dir, s["media"]["path"])
         img_w = CONTENT_W * 0.50
         add_rect(slide, MARGIN_X, top_y, img_w, avail_h - 0.36, active_p["surface2"], active_p["border"])
         add_rect(slide, MARGIN_X, top_y, img_w, 0.05, active_p["accent"])
@@ -1453,11 +1478,13 @@ def inject_theme_xml(pptx_path: Path, persona: dict[str, Any]) -> None:
                     if mn is not None:
                         mn.set("typeface", persona["font_body_pptx"])
                 data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+            item.date_time = (1980, 1, 1, 0, 0, 0)
             zout.writestr(item, data)
     pptx_path.write_bytes(buf.getvalue())
 
 
 def compile_pptx(ir: dict[str, Any], out_path: Path, base_dir: Path) -> dict[str, Any]:
+    require_clean_ir(ir)
     meta = ir.get("meta") or {}
     persona_id = meta.get("persona") or "executive-navy"
     persona = PERSONAS.get(persona_id, PERSONAS["executive-navy"])

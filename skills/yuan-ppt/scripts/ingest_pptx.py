@@ -21,6 +21,8 @@ from typing import Any
 
 from pptx import Presentation
 
+from deck_security import asset_path, checked_package
+
 ASCII_HEAD_RE = re.compile(r"^[A-Za-z][A-Za-z0-9\s.&/-]{1,28}$")
 FOLIO_RE = re.compile(r"^\d{1,2}\s*/\s*\d{1,2}$")
 
@@ -38,11 +40,12 @@ def classify_picture(x: float, y: float, w: float, h: float, slide_w: float, sli
 
 
 def ingest_pptx(pptx_path: Path, out_dir: Path, persona: str = "champagne-plum") -> dict[str, Any]:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    assets_dir = out_dir / "assets"
-    assets_dir.mkdir(parents=True, exist_ok=True)
+    with checked_package(pptx_path) as source:
+        prs = Presentation(source)
 
-    prs = Presentation(str(pptx_path))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    assets_dir = asset_path(out_dir, "assets")
+    assets_dir.mkdir(parents=True, exist_ok=True)
     sw = round(prs.slide_width / 914400.0, 3)
     sh = round(prs.slide_height / 914400.0, 3)
 
@@ -80,14 +83,16 @@ def ingest_pptx(pptx_path: Path, out_dir: Path, persona: str = "champagne-plum")
                     img_counter += 1
                     ext = shape.image.ext.lower()
                     fname = f"media_{img_counter:03d}.{ext}"
-                    fpath = assets_dir / fname
+                    fpath = asset_path(out_dir, f"assets/{fname}")
+                    if fpath.exists():
+                        raise FileExistsError("use an empty ingest output directory")
                     fpath.write_bytes(blob)
                     prov = {
                         "subject": f"Extracted from {pptx_path.name} slide {idx}",
                         "asset": {"sha256": sha, "size_px": list(shape.image.size)},
                         "source": {"reference": pptx_path.name, "slide": idx},
                     }
-                    fpath.with_name(fname + ".provenance.json").write_text(json.dumps(prov, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                    asset_path(out_dir, f"assets/{fname}.provenance.json").write_text(json.dumps(prov, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
                     sha_to_rel[sha] = f"assets/{fname}"
                 kind = classify_picture(x, y, w, h, sw, sh)
                 pics.append({"path": sha_to_rel[sha], "x": x, "y": y, "w": w, "h": h, "kind": kind, "size_px": list(shape.image.size)})
@@ -177,7 +182,7 @@ def ingest_pptx(pptx_path: Path, out_dir: Path, persona: str = "champagne-plum")
         "total_picture_placements": sum(len(s["pictures"]) for s in slides_raw),
         "slides": slides_raw,
     }
-    (out_dir / "raw-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    asset_path(out_dir, "raw-manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     deck_ir = {
         "schema_version": "1.0",
@@ -191,7 +196,7 @@ def ingest_pptx(pptx_path: Path, out_dir: Path, persona: str = "champagne-plum")
         "ledger": {"sources": [{"id": "S1", "title": f"{pptx_path.name} 原始演示文稿备注台账", "evidence_type": "fact"}]},
         "slides": [{k: v for k, v in sl.items() if v is not None} for sl in ir_slides],
     }
-    (out_dir / "deck-ir.json").write_text(json.dumps(deck_ir, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    asset_path(out_dir, "deck-ir.json").write_text(json.dumps(deck_ir, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     return {
         "ok": True,

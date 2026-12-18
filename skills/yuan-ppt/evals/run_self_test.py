@@ -178,7 +178,7 @@ def run_suite(work_dir: Path, ci_mode: bool = False) -> dict[str, Any]:
             sys.executable, str(SCRIPTS / "verify_pptx_visual.py"),
             "--pptx", str(pptx_path),
             "--out-dir", str(pptx_vis_dir),
-            "--html-pages-dir", str(qa_dir / "html-pages"),
+            "--html-pages-dir", str(stage3_html.get("html_pages_dir") or (qa_dir / "html-pages")),
             "--pdf", str(pdf_path),
             "--stage1", str(s1_out),
             "--stage2", str(s2_out),

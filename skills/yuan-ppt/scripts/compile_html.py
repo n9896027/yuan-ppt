@@ -24,12 +24,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from deck_security import asset_path, read_image
+
 from PIL import Image
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_ROOT = SCRIPT_DIR.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
+from prose_gate import require_clean_ir
 from chart_engine import render_chart_svg  # noqa: E402
 from curation_layouts import (  # noqa: E402
     curation_css,
@@ -124,9 +127,9 @@ def format_display_title_html(raw: Any, is_swiss: bool) -> str:
 
 
 def embed_image_uri(path: Path) -> str:
-    ext = path.suffix.lower()
-    mime = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}.get(ext, "image/png")
-    return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+    mime, data = read_image(path)
+    return f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
+
 
 
 def resolve_html_image_attrs(path: Path, frame_ratio: float, comp: dict[str, Any] | None) -> str:
@@ -555,8 +558,8 @@ def render_slide_html(
             cells6 = []
             for ki, k in enumerate(raw_kpis[:6]):
                 lg_el = ""
-                if k.get("logo_path") and (base_dir / str(k["logo_path"])).is_file():
-                    lg_el = f'<img class="kpi6-logo" src="{embed_image_uri((base_dir / str(k["logo_path"])).resolve())}" alt="" />'
+                if k.get("logo_path") and asset_path(base_dir, str(k["logo_path"])).is_file():
+                    lg_el = f'<img class="kpi6-logo" src="{embed_image_uri(asset_path(base_dir, str(k["logo_path"])))}" alt="" />'
                 cells6.append(
                     f'''<div class="kpi6-cell">
                       <div class="kpi6-top"><span class="kpi6-lbl editable" data-field="kpis[{ki}].label">{esc(k.get("label"))}</span>{lg_el}</div>
@@ -620,7 +623,7 @@ def render_slide_html(
           <div class="phase-grid cols-{len(steps)}">{scols}</div>
         </div>'''
     elif role == "figure_explainer" and s.get("media") and s["media"].get("path"):
-        mpath = (base_dir / s["media"]["path"]).resolve()
+        mpath = asset_path(base_dir, s["media"]["path"])
         if mpath.is_file():
             img_tag = f'<img src="{embed_image_uri(mpath)}" alt="{esc(s["media"].get("alt", title))}" {resolve_html_image_attrs(mpath, 16 / 10, s["media"].get("composition"))} />'
         else:
@@ -656,13 +659,13 @@ def render_slide_html(
 
     if is_clean_chrome and (s.get("display_en") or s.get("brand_logo")):
         logo_el = ""
-        if s.get("brand_logo") and (base_dir / str(s["brand_logo"])).is_file():
-            logo_el = f'<img class="lux-brand-logo" src="{embed_image_uri((base_dir / str(s["brand_logo"])).resolve())}" alt="" />'
+        if s.get("brand_logo") and asset_path(base_dir, str(s["brand_logo"])).is_file():
+            logo_el = f'<img class="lux-brand-logo" src="{embed_image_uri(asset_path(base_dir, str(s["brand_logo"])))}" alt="" />'
         else:
             logo_el = f'<div class="lux-disp-en">{esc(s.get("display_en") or "")}</div>'
         inline_lg = ""
-        if s.get("inline_logo") and (base_dir / str(s["inline_logo"])).is_file():
-            inline_lg = f'<img class="lux-inline-logo" src="{embed_image_uri((base_dir / str(s["inline_logo"])).resolve())}" alt="" />'
+        if s.get("inline_logo") and asset_path(base_dir, str(s["inline_logo"])).is_file():
+            inline_lg = f'<img class="lux-inline-logo" src="{embed_image_uri(asset_path(base_dir, str(s["inline_logo"])))}" alt="" />'
         brand_sig = esc(meta.get("brand_mark") or "")
         left_foot = f'<span class="brand-sig">{brand_sig}</span>' if brand_sig else f"<span>{esc(foot_left)}</span>"
         return f"""<section class="slide{hero_dark_cls}" data-slide-id="{sid}" data-role="{esc(role)}" data-energy="{esc(energy)}" data-index="{idx}">
@@ -1648,8 +1651,8 @@ body.comment-mode .slide.active {{ cursor: crosshair; }}
 
 
 def build_runtime_js(notes_payload: list[dict[str, Any]], deck_title: str) -> str:
-    notes_json = json.dumps(notes_payload, ensure_ascii=False).replace("</", "<\\/")
-    title_json = json.dumps(deck_title, ensure_ascii=False).replace("</", "<\\/")
+    notes_json = json.dumps(notes_payload, ensure_ascii=True, allow_nan=False).replace("<", "\\u003c")
+    title_json = json.dumps(deck_title, ensure_ascii=True, allow_nan=False).replace("<", "\\u003c")
     return f"""
 const NOTES = {notes_json};
 const DECK_TITLE = {title_json};
@@ -2037,17 +2040,26 @@ function toggleOverview() {{
   const ov = document.getElementById('overview');
   ov.classList.toggle('open');
   if (ov.classList.contains('open')) {{
-    ov.innerHTML = NOTES.map((n, i) => `<div class="ov-card ${{i===cur?'cur':''}}" onclick="show(${{i}});toggleOverview()">
-      <div style="font-family:monospace;font-size:12px;color:#94a3b8">${{String(i+1).padStart(2,'0')}} · ${{n.id}}</div>
-      <div style="margin-top:6px;font-weight:700;font-size:14px">${{n.title}}</div>
-    </div>`).join('');
+    ov.replaceChildren(...NOTES.map((n, i) => {{
+      const card = document.createElement('div');
+      card.className = i === cur ? 'ov-card cur' : 'ov-card';
+      card.addEventListener('click', () => {{ show(i); toggleOverview(); }});
+      const label = document.createElement('div');
+      label.style.cssText = 'font-family:monospace;font-size:12px;color:#94a3b8';
+      label.textContent = String(i + 1).padStart(2, '0') + ' · ' + n.id;
+      const title = document.createElement('div');
+      title.style.cssText = 'margin-top:6px;font-weight:700;font-size:14px';
+      title.textContent = n.title;
+      card.append(label, title);
+      return card;
+    }}));
   }}
 }}
 
 function openPresenter() {{
   const w = window.open('', 'yuan-presenter', 'width=1120,height=720');
   if (!w) return;
-  const pdoc = `<!doctype html><html><head><meta charset="utf-8"><title>Presenter · ${{DECK_TITLE}}</title>
+  const pdoc = `<!doctype html><html><head><meta charset="utf-8"><title>Presenter</title>
   <style>body{{margin:0;padding:20px;background:#0f172a;color:#f8fafc;font-family:-apple-system,sans-serif;display:grid;grid-template-columns:1.2fr 1fr;gap:20px}}
   .box{{background:#1e293b;border:1px solid #334155;border-radius:8px;padding:18px}}h2{{margin:0 0 10px;font-size:18px}}
   ul{{line-height:1.7;font-size:16px}}button{{padding:8px 14px;border-radius:6px;border:none;background:#3b82f6;color:#fff;cursor:pointer;margin-right:8px}}
@@ -2057,13 +2069,17 @@ function openPresenter() {{
   <div style="margin-top:16px"><button onclick="go(-1)">← 上一页</button><button onclick="go(1)">下一页 →</button><button onclick="blk()">黑屏 B</button></div></div>
   <div class="box"><h2>下一页预告</h2><p id="pn" style="font-size:20px;font-weight:700"></p></div>
   <script>
-  const N = ${{JSON.stringify(NOTES)}}; let idx = ${{cur}}, b = false, sec = 0;
+  const N = window.opener.yuanPresenterNotes; let idx = ${{cur}}, b = false, sec = 0;
   const c = new BroadcastChannel('yuan-ppt-sync');
   function render(){{
     const x = N[idx] || {{}}; const nx = N[idx+1];
     document.getElementById('pt').textContent = (idx+1)+'/'+N.length+' · '+x.title;
     document.getElementById('pp').textContent = x.purpose ? '目的：'+x.purpose : '';
-    document.getElementById('pl').innerHTML = (x.talk_points||[]).map(t=>'<li>'+t+'</li>').join('');
+    document.getElementById('pl').replaceChildren(...(x.talk_points || []).map(t => {{
+      const li = document.createElement('li');
+      li.textContent = t;
+      return li;
+    }}));
     document.getElementById('ptr').textContent = x.transition ? '转场：'+x.transition : '';
     document.getElementById('pn').textContent = nx ? ((idx+2)+'. '+nx.title) : '（已是最后一页）';
   }}
@@ -2073,7 +2089,9 @@ function openPresenter() {{
   setInterval(()=>{{ sec++; document.getElementById('tm').textContent=String(Math.floor(sec/60)).padStart(2,'0')+':'+String(sec%60).padStart(2,'0'); }}, 1000);
   render();
   <\\/script></body></html>`;
+  window.yuanPresenterNotes = NOTES;
   w.document.open(); w.document.write(pdoc); w.document.close();
+  w.document.title = 'Presenter · ' + DECK_TITLE;
 }}
 
 document.addEventListener('keydown', (e) => {{
@@ -2093,6 +2111,7 @@ document.addEventListener('keydown', (e) => {{
 
 
 def compile_html(ir: dict[str, Any], out_path: Path, base_dir: Path) -> dict[str, Any]:
+    require_clean_ir(ir)
     meta = ir.get("meta") or {}
     persona_id = meta.get("persona") or "executive-navy"
     persona = PERSONAS.get(persona_id, PERSONAS["executive-navy"])

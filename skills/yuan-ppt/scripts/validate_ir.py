@@ -28,6 +28,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from deck_security import asset_path
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_ROOT = SCRIPT_DIR.parent
 sys.path.insert(0, str(SCRIPT_DIR))
@@ -38,7 +40,8 @@ from prose_gate import (  # noqa: E402
     diff_invariants,
     extract_deck_text,
     scan_prose,
-    scan_secrets_text,
+    scan_input_secrets,
+    scan_secrets_ir,
 )
 
 PERSONAS = json.loads((SKILL_ROOT / "assets" / "themes" / "personas.json").read_text(encoding="utf-8"))
@@ -121,6 +124,9 @@ def validate_ir(ir: dict[str, Any], base_dir: Path, check_urls: bool = False, dr
 
     def add(bucket: list[dict[str, Any]], slide_id: str, rule: str, msg: str, fix: str) -> None:
         bucket.append({"slide_id": slide_id, "rule": rule, "message": msg, "fix": fix})
+
+    if scan_secrets_ir(ir):
+        return {"ok": False, "reason": "credential_detected", "p0": [{"rule": "credential_detected"}]}
 
     if ir.get("schema_version") != "1.0":
         add(p0, "<deck>", "schema_version", f"Unsupported schema_version: {ir.get('schema_version')}", "Set schema_version to '1.0'.")
@@ -247,11 +253,16 @@ def validate_ir(ir: dict[str, Any], base_dir: Path, check_urls: bool = False, dr
         def _check_media_obj(m_obj: Any, field_lbl: str) -> None:
             if not isinstance(m_obj, dict) or not m_obj.get("path"):
                 return
-            mpath = (base_dir / str(m_obj["path"])).resolve()
+            try:
+                mpath = asset_path(base_dir, str(m_obj["path"]))
+                sidecar = mpath.with_name(mpath.name + ".provenance.json").relative_to(base_dir.resolve())
+                prov_path = asset_path(base_dir, str(sidecar))
+            except (OSError, ValueError):
+                add(p0, sid, "unsafe_media_path", f"{field_lbl} is outside the deck asset boundary.", "Use a relative in-deck asset path.")
+                return
             if not mpath.is_file():
                 add(p0, sid, "missing_media_file", f"{field_lbl} file not found: {m_obj['path']}", "Place image inside deck workspace and update path.")
             else:
-                prov_path = mpath.with_name(mpath.name + ".provenance.json")
                 if prov_path.is_file():
                     prov = json.loads(prov_path.read_text(encoding="utf-8"))
                     expected = (prov.get("asset") or {}).get("sha256")
@@ -378,7 +389,7 @@ def main() -> None:
     args = parser.parse_args()
 
     raw = args.ir.read_text(encoding="utf-8")
-    sec = scan_secrets_text(raw, args.ir.name)
+    sec = scan_input_secrets(raw, args.ir.name, is_json=True)
     if sec:
         err = {"ok": False, "reason": "credential_detected", "hits": sec}
         if args.out:
@@ -391,7 +402,7 @@ def main() -> None:
     draft_ir = None
     if args.draft_ir:
         draw = args.draft_ir.read_text(encoding="utf-8")
-        dsec = scan_secrets_text(draw, args.draft_ir.name)
+        dsec = scan_input_secrets(draw, args.draft_ir.name, is_json=True)
         if dsec:
             print(json.dumps({"ok": False, "reason": "credential_detected", "hits": dsec}, ensure_ascii=False, indent=2), file=sys.stderr)
             sys.exit(2)

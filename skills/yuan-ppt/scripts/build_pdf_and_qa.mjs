@@ -16,7 +16,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+
 
 function parseArgs(argv) {
   const args = {};
@@ -128,11 +128,7 @@ async function main() {
     process.exit(0);
   }
 
-  const pagesDir = path.join(outDir, 'html-pages');
-  fs.mkdirSync(pagesDir, { recursive: true });
-  for (const f of fs.readdirSync(pagesDir)) {
-    if (f.endsWith('.png')) fs.unlinkSync(path.join(pagesDir, f));
-  }
+  const pagesDir = fs.mkdtempSync(path.join(outDir, 'html-pages-'));
 
   const tmpProfile = fs.mkdtempSync(path.join(os.tmpdir(), 'yuan-ppt-cdp-'));
   const isHeadlessShell = path.basename(chromeBin).includes('headless');
@@ -153,7 +149,7 @@ async function main() {
   const cdp = new PipeCDP(proc);
 
   try {
-    const { targetId } = await cdp.send('Target.createTarget', { url: pathToFileURL(htmlPath).href });
+    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
     await cdp.send('Page.enable', {}, sessionId);
     await cdp.send('Runtime.enable', {}, sessionId);
@@ -164,6 +160,15 @@ async function main() {
       mobile: false,
     }, sessionId);
 
+    // Block page resource requests before making any deck markup active.
+    await cdp.send('Network.enable', {}, sessionId);
+    await cdp.send('Network.setBlockedURLs', {
+      urls: ['http://*', 'https://*', 'file://*', 'ftp://*', 'ws://*', 'wss://*'],
+    }, sessionId);
+    const { frameTree } = await cdp.send('Page.getFrameTree', {}, sessionId);
+    await cdp.send('Page.setDocumentContent', {
+      frameId: frameTree.frame.id, html: fs.readFileSync(htmlPath, 'utf8'),
+    }, sessionId);
     const ready = await cdp.send('Runtime.evaluate', {
       awaitPromise: true,
       returnByValue: true,
