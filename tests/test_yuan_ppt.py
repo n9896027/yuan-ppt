@@ -158,9 +158,9 @@ class TestYuanPpt(unittest.TestCase):
 
         brand_ir = {
             "schema_version": "1.0",
-            "meta": {"title": "FBM 品牌营销全案", "persona": "swiss-editorial", "chrome_mode": "editorial-clean", "density": "reading-first"},
+            "meta": {"title": "品牌营销全案", "persona": "swiss-editorial", "chrome_mode": "editorial-clean", "density": "reading-first"},
             "slides": [
-                {"id": "s1", "role": "cover", "energy": "hero", "action_title": "FBM 品牌营销全案"},
+                {"id": "s1", "role": "cover", "energy": "hero", "action_title": "品牌营销全案"},
                 {
                     "id": "s2",
                     "role": "table_matrix",
@@ -168,7 +168,7 @@ class TestYuanPpt(unittest.TestCase):
                     "action_title": "五位合伙人分工矩阵",
                     "table": {
                         "headers": ["成员", "职责", "代表项目"],
-                        "rows": [["Mia", "定位", "EVOLOGIE"], ["Ryan", "电商", "Dr.Alva"], ["Tina", "种草", "敷尔佳"]],
+                        "rows": [["Mia", "定位", "Sample A"], ["Ryan", "电商", "Sample B"], ["Tina", "种草", "Sample C"]],
                     },
                 },
                 {
@@ -210,7 +210,7 @@ class TestYuanPpt(unittest.TestCase):
 
             ir = {
                 "schema_version": "1.0",
-                "meta": {"title": "Atelier Curation Test", "persona": "champagne-plum", "chrome_mode": "editorial-clean", "brand_mark": "EVO", "density": "reading-first"},
+                "meta": {"title": "Atelier Curation Test", "persona": "champagne-plum", "chrome_mode": "editorial-clean", "brand_mark": "ABC", "density": "reading-first"},
                 "slides": [
                     {
                         "id": "s1",
@@ -219,7 +219,7 @@ class TestYuanPpt(unittest.TestCase):
                         "display_en": "Portfolio",
                         "action_title": "品牌营销全案",
                         "hero_media": {"path": "assets/sample.png"},
-                        "logo_groups": [{"category": "美妆个护", "logos": [{"name": "EVOLOGIE", "path": "assets/sample.png"}]}],
+                        "logo_groups": [{"category": "美妆个护", "logos": [{"name": "Sample A", "path": "assets/sample.png"}]}],
                     },
                     {
                         "id": "s2",
@@ -237,7 +237,7 @@ class TestYuanPpt(unittest.TestCase):
                         "id": "s3",
                         "role": "composite_bento",
                         "energy": "hero",
-                        "display_en": "Dr.Alva",
+                        "display_en": "Sample B",
                         "action_title": "10 个月完成天猫破局",
                         "kpis": [{"label": "次年销售额", "value": "2.2 亿元"}],
                         "media_items": [{"path": "assets/sample.png", "caption": "联名礼盒"}],
@@ -254,6 +254,11 @@ class TestYuanPpt(unittest.TestCase):
             compile_html.compile_html(ir, out_html, tmp)
             self.assertEqual(audit_outputs.audit_pptx(out_pptx)["editable_fidelity"], 1.0)
             self.assertTrue(audit_outputs.audit_html(out_html, ir)["ok"])
+
+            self.assertIn("ABC", out_html.read_text(encoding="utf-8"))
+            from pptx import Presentation
+            self.assertTrue(any(sh.has_text_frame and sh.text == "ABC"
+                                for sh in Presentation(out_pptx).slides[0].shapes))
 
             ing_out = tmp / "ingested"
             ing_res = ingest_pptx.ingest_pptx(out_pptx, ing_out)

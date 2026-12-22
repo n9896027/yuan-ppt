@@ -14,9 +14,17 @@ AI slide generators usually force a trade-off. HTML slide tools give fine typogr
 
 ## Why Single-IR Dual-Track
 
-Different presentation skill paradigms optimize for different parts of the stack. The chart below compares five engineering approaches alongside the eight weighted dimensions and four veto gates in [`bench_score.py`](skills/yuan-ppt/scripts/bench_score.py) (`PPT-Skill-Bench v1.2`).
+The recipient’s editing, offline playback and template requirements determine which workflow fits.
 
-![Comparison of five presentation skill architectures and PPT-Skill-Bench v1.2 weights and veto gates](docs/images/benchmark-architecture.png)
+| Workflow | Editing model | Delivery check |
+| --- | --- | --- |
+| HTML only | Browser or source edits | Test fonts, charts and controls offline |
+| Web to PPTX | Map web elements to Office objects | Check for layout drift and flattened objects |
+| Native OOXML | Edit in Office | Check masters, chart source data and fonts |
+| Full-slide images | Replace an image | Check whether text or data edits require a redraw |
+| Yuan-PPT dual track | Semantic IR, Office objects and browser comments | Compare titles, data and revisions across outputs |
+
+[PPT-Skill-Bench v1.2](skills/yuan-ppt/scripts/bench_score.py) weights narrative at 14%, visual design at 24%, native editing at 18%, charts at 12%, and comments, templates, QA and compliance at 8% each. Four separate gates cover compliance, editability, content integrity and layout.
 
 - All totals, visual scores, targets, dimensions and leaderboard scores use one decimal place, e.g. **8.5 / 10**. See the [scoring protocol](skills/yuan-ppt/references/qa-and-benchmark.md).
 - **Separate visual and full-stack scores**: `bench_score.py` reports `visual_taste_score` (visual presentation quality) independently from `total_score` (full-stack engineering score) so OOXML or licensing points never hide layout weaknesses.
@@ -70,7 +78,7 @@ Built by [`compile_html.py`](skills/yuan-ppt/scripts/compile_html.py) and [`buil
 
 Code-generated slides often look flat when every surface is a solid hex fill or when strategy models collapse into three plain bullet boxes. `yuan-ppt` compiles tactile bottom substrates, 14 vector chart renderers, and 5 conceptual diagram archetypes across both HTML and native `.pptx`.
 
-![Close-up of safe-zone bottom substrates, 14 zero-collision vector charts, and 5 dual-track native conceptual diagrams](docs/images/diagrams-and-substrate.png)
+![Close-up of safe-zone bottom substrates, 14 vector charts, and 5 dual-track native conceptual diagrams](docs/images/diagrams-and-substrate.png)
 
 - **Safe-zone bottom substrates**: On HTML, the Canvas engine reads bounding boxes of titles, KPIs, body blocks, and footers, attenuating background waves with a cosine falloff behind text while keeping open margins textured. On `.pptx`, Pillow renders a `144 DPI` transparent RGBA layer at `z-order 0` so every text box above it remains 100% editable.
 - **14 vector chart renderers & 5 dual-track conceptual diagrams**: Generated offline with zero third-party chart libraries:

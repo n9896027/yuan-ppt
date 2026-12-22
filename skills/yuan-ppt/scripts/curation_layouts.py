@@ -372,7 +372,7 @@ def render_full_slide_curation_html(
     {hero_img}
     <div class="pw-top">
       <div class="pw-kicker">{esc(s.get("kicker") or "品牌增长方法与项目案例")}</div>
-      <div class="pw-monogram">{esc(s.get("brand_monogram") or "FBM")}</div>
+      <div class="pw-monogram">{esc(s.get("brand_monogram") or meta.get("brand_mark") or "")}</div>
       <h1 class="pw-title editable" data-field="action_title">{esc_nw(s.get("action_title"))}</h1>
       <p class="pw-provider editable" data-field="subtitle">{esc(s.get("subtitle") or "")}</p>
     </div>
@@ -399,7 +399,7 @@ def render_full_slide_curation_html(
             if not ln:
                 continue
             l_html.append(f'<p class="mf-line">{f"<strong>{esc_nw(ln)}</strong>" if li == 1 else esc_nw(ln)}</p>')
-        brand_sig = esc(meta.get("brand_mark") or "EVO")
+        brand_sig = esc(meta.get("brand_mark") or "")
         return f"""<section class="slide slide-manifesto-bleed" data-slide-id="{sid}" data-role="{esc(role)}" data-energy="{energy}" data-index="{idx}">
   <div class="mf-left">
     <div></div>
@@ -418,7 +418,7 @@ def render_full_slide_curation_html(
             for b in bullets
         )
         step_b = (s.get("bullets") or [])[2] if len(s.get("bullets") or []) >= 3 else {}
-        brand_sig = esc(meta.get("brand_mark") or "EVO")
+        brand_sig = esc(meta.get("brand_mark") or "")
         return f"""<section class="slide slide-partnership-close" data-slide-id="{sid}" data-role="closing" data-energy="{energy}" data-index="{idx}">
   <div class="part-grid">
     <div class="part-left">
@@ -648,7 +648,7 @@ def render_full_slide_curation_pptx(slide, s: dict[str, Any], meta: dict[str, An
         else:
             add_rect(slide, 0, 0, lw, SLIDE_H, persona["surface2"])
         add_tb(slide, 0.66, 0.48, 3.6, 0.36, str(s.get("kicker") or "品牌增长方法与项目案例"), 13.0, persona["muted"], font=f_body)
-        add_tb(slide, 0.56, 1.18, 3.8, 1.65, str(s.get("brand_monogram") or "FBM"), 88.0, persona["ink"], font=f_head)
+        add_tb(slide, 0.56, 1.18, 3.8, 1.65, str(s.get("brand_monogram") or meta.get("brand_mark") or ""), 88.0, persona["ink"], font=f_head)
         add_tb(slide, 0.66, 2.95, 3.6, 0.68, str(s.get("action_title") or ""), 30.0, persona["ink"], font=f_body, bold=True)
         if s.get("subtitle"):
             add_tb(slide, 0.66, 3.82, 3.6, 0.42, str(s["subtitle"]), 14.5, persona["muted"], font=f_body)
@@ -687,7 +687,7 @@ def render_full_slide_curation_pptx(slide, s: dict[str, Any], meta: dict[str, An
             _place_pic_cover(slide, hm_p, 8.95, 0, SLIDE_W - 8.95, SLIDE_H)
         lines = s.get("statement_lines") or [s.get("action_title", ""), s.get("subtitle", "")]
         add_tb(slide, 0.76, 1.88, 11.4, 3.4, "\n\n".join(str(x) for x in lines if x), 31.0, persona["ink"], font=f_body, bold=True)
-        add_tb(slide, 0.68, 7.02, 1.5, 0.30, str(meta.get("brand_mark") or "EVO"), 13.0, persona["ink"], font=f_head, bold=True)
+        add_tb(slide, 0.68, 7.02, 1.5, 0.30, str(meta.get("brand_mark") or ""), 13.0, persona["ink"], font=f_head, bold=True)
         add_tb(slide, SLIDE_W - 1.8, 7.04, 1.16, 0.24, f"{idx:02d} / {total:02d}", 9.5, persona["muted"], font=f_body, align=PP_ALIGN.RIGHT)
         return True
 
@@ -714,7 +714,7 @@ def render_full_slide_curation_pptx(slide, s: dict[str, Any], meta: dict[str, An
             add_tb(slide, 0.88, 5.46, 5.8, 0.34, f"{b3.get('heading', '第一步')}   {b3.get('detail', '')}", 13.0, persona["ink"], font=f_body, bold=True)
         if s.get("contact"):
             add_tb(slide, 0.68, 6.18, 6.4, 0.38, f"联系我们   {s['contact']}", 16.0, persona["accent"], font=f_body, bold=True)
-        add_tb(slide, 0.68, 7.02, 1.5, 0.30, str(meta.get("brand_mark") or "EVO"), 13.0, persona["ink"], font=f_head, bold=True)
+        add_tb(slide, 0.68, 7.02, 1.5, 0.30, str(meta.get("brand_mark") or ""), 13.0, persona["ink"], font=f_head, bold=True)
         add_tb(slide, SLIDE_W - 1.8, 7.04, 1.16, 0.24, f"{idx:02d} / {total:02d}", 9.5, persona["muted"], font=f_body, align=PP_ALIGN.RIGHT)
         return True
 

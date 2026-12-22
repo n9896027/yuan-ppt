@@ -14,9 +14,17 @@
 
 ## 为什么做单 IR 双轨
 
-不同团队做 AI PPT 技能时，路线取舍差异很大。下图对比了五类常见技术路线的工程边界，以及仓库内置评分脚本 [`bench_score.py`](skills/yuan-ppt/scripts/bench_score.py)（`PPT-Skill-Bench v1.2`）的八维权重与四道否决门。
+选择技术路线时，先看收件人能否修改数据、离线演示和复用母版。
 
-![五类 PPT 技能技术路线工程对比与 PPT-Skill-Bench v1.2 八维权重](docs/images/benchmark-architecture.png)
+| 路线 | 编辑方式 | 交付前要检查的内容 |
+| --- | --- | --- |
+| HTML 单轨 | 浏览器或源码编辑 | 断网后字体、图表和交互是否可用 |
+| 网页转 PPTX | 映射为 Office 对象 | 复杂布局是否失真或退化成图片 |
+| 原生 OOXML | 在 Office 中编辑 | 母版、图表源数据与字体兼容性 |
+| 整页图片 | 替换整张图片 | 修改文字或数据是否需要重绘 |
+| Yuan-PPT 双轨 | 语义 IR、原生对象与浏览器批注 | 两条轨道的标题、数据和修订是否一致 |
+
+[PPT-Skill-Bench v1.2](skills/yuan-ppt/scripts/bench_score.py) 对叙事、视觉、编辑能力、图表、批注、模板、质检、合规分别赋予 14%、24%、18%、12%、8%、8%、8%、8% 的权重。四项单独检查覆盖合规、原生可编辑性、内容可信度和版面完整性。
 
 - 总分、视觉分、目标、八维得分及榜单统一按一位小数展示，如 **8.5 / 10**。详见[评测协议](skills/yuan-ppt/references/qa-and-benchmark.md)。
 - **视觉与工程分别评分**：`bench_score.py` 单独输出 `visual_taste_score`（纯视觉表现）和 `total_score`（全栈能力），避免靠原生 OOXML 或许可证加分掩盖排版问题。
@@ -73,7 +81,7 @@
 ![安全避让底纹局部特写、14 种零碰撞数据图表与 5 类双轨原生概念图解](docs/images/diagrams-and-substrate.png)
 
 - **安全区避让底纹**：HTML 端用 Canvas 测算每页标题、KPI 与正文页脚的包围盒，文字背后的波纹按余弦曲线衰减退避，空白底边则饱满起伏；PPTX 端用 Pillow 在内存合成 `144 DPI` 透明 RGBA 图层置于 `z-order 0`，不遮挡上方文字，且保持全部文本框 100% 可编辑。
-- **14 种零碰撞矢量图表（[`chart_engine.py`](skills/yuan-ppt/scripts/chart_engine.py)）**：纯 Python 3 标准库生成，覆盖趋势对比、利润归因与估值矩阵等常见商业图表：
+- **14 种矢量图表（[`chart_engine.py`](skills/yuan-ppt/scripts/chart_engine.py)）**：纯 Python 3 标准库生成，覆盖趋势对比、利润归因与估值矩阵等常见商业图表：
 
 | 图表与图解类别 | 引擎模块 | 支持类型 |
 | :--- | :--- | :--- |
@@ -169,7 +177,7 @@ python3 "$SKILL_DIR/scripts/apply_patch.py" --ir ./my-deck/deck-ir.json --patch 
 
 ## 本地验证与目录结构
 
-安装测试依赖 pytest 后，在仓库根目录运行以下命令，可完整复现单元测试、仓库安全与链接核查，以及端到端合成评测（覆盖 9 页商业尽调双轨编译、3 风格试镜与 Markdown+CSV 导入，以及补丁回写、企业母版填装与 B6 凭据阻断测试）：
+安装测试依赖 pytest 后，在仓库根目录运行以下命令，可复现单元测试、仓库安全与链接核查，以及端到端合成评测（覆盖 9 页商业尽调双轨编译、3 风格试镜与 Markdown+CSV 导入，以及补丁回写、企业母版填装与 B6 凭据阻断测试）：
 
 ```bash
 python3 -W error -m pytest -q
