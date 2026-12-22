@@ -62,12 +62,65 @@ def compute_visual_score(d1: float, d2: float, d4: float) -> float:
     return score(round(d2 * 0.80 + d4 * 0.12 + d1 * 0.08, 10))
 
 
+def static_gates(stage1, stage2, suite) -> list[str]:
+    """Unscored visual dimensions still have mandatory, measurable static checks."""
+    flags = []
+    pptx = stage2.get("pptx") or {}
+    html = stage2.get("html") or {}
+    prose = stage1.get("prose_scan") or {}
+    wcag = html.get("wcag") or {}
+    geometry = pptx.get("static_geometry") or {}
+    if (stage1.get("ok") is not True or stage1.get("p0") or stage1.get("summary", {}).get("p0")
+            or (stage1.get("drift_check") or {}).get("ok") is False):
+        flags.append("G2: IR validation or drift check failed")
+    if any(item.get("rule", "").endswith("_over_budget") for item in stage1.get("p1", [])):
+        flags.append("G3: text exceeds layout budget")
+    if (prose.get("tier_a_count") != 0 or prose.get("prompt_leak_count") != 0
+            or prose.get("tier_a") or prose.get("prompt_leaks") or html.get("white_label_ok") is not True
+            or any(item.get("rule", "").startswith("ai_slop_") for item in stage1.get("p1", []))):
+        flags.append("G2: template copy, prompt or white-label check failed")
+    if (stage2.get("ok") is not True or pptx.get("ok") is not True or html.get("ok") is not True
+            or pptx.get("errors") or html.get("errors") or html.get("offline_zero_cdn") is not True):
+        flags.append("G1: static output audit failed")
+    if (geometry.get("text_boxes_checked", 0) <= 0 or geometry.get("out_of_bounds") != 0
+            or geometry.get("total_overlaps") != 0):
+        flags.append("G3: missing or failed static text-box geometry")
+    limits = {"ink_on_bg": 4.5, "accent_on_bg": 3.0, "cover_ink_on_cover_bg": 4.5,
+              "cover_accent_on_cover_bg": 4.5, "muted_on_bg": 4.5}
+    if (not all(limit <= wcag.get(key, 0) <= 21 for key, limit in limits.items())
+            or suite.get("all_personas_wcag_pass") is not True):
+        flags.append("G3: insufficient or missing contrast")
+    if (suite.get("personas_count", 0) < 16 or not suite.get("structural_families_verified")
+            or not suite.get("audition_3_styles_ok") or not suite.get("protected_region_verified")):
+        flags.append("G3: incomplete layout or media checks")
+    if not suite.get("drift_check_passed"):
+        flags.append("G2: missing or failed content drift control")
+    if not suite.get("template_b2_preserved") or not suite.get("patch_roundtrip_synced"):
+        flags.append("G1: template or edit round-trip check missing or failed")
+    if not suite.get("zero_telemetry_and_repo_audit_ok") or not suite.get("adversarial_b6_blocked"):
+        flags.append("G0: repository or adversarial checks missing or failed")
+    return flags
+
+
+def has_layout_defects(*reports) -> bool:
+    """A skip flag must never hide reported geometry failures."""
+    counters = ("total_overlaps", "total_overflow_slides", "out_of_bounds", "overlap_count",
+                "overflow_x", "overflow_y", "svg_text_overlaps", "svg_text_overflows", "total_broken_images")
+    for report in reports:
+        for item in (report, report.get("aesthetic_telemetry") or {}, *(report.get("slides") or [])):
+            if any(item.get(key, 0) for key in counters):
+                return True
+    return False
+
+
 def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
     fp = measure_skill_footprint(repo_root)
     s1 = ev.get("stage1") or {}
     s2 = ev.get("stage2") or {}
     s3h = ev.get("stage3_html") or {}
     s3p = ev.get("stage3_pptx") or {}
+    static_ci = ev.get("evaluation_mode") == "static-ci" or all(
+        stage.get("skipped") is True for stage in (s3h, s3p))
     extra = ev.get("suite") or {}
     external = ev.get("competitive_eval") or {}
     comp = {k: score(external[k]) for k in ("blind_d1_hierarchy", "blind_d2_aesthetics",
@@ -88,7 +141,11 @@ def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
         "substrate_craft_slides", "safe_masked_substrate_slides", "max_display_font_px",
         "median_body_font_px", "svg_text_count", "svg_text_overlaps", "svg_text_overflows",
     ) if k in telemetry}
-    veto_flags: list[str] = []
+    veto_flags = static_gates(s1, s2, extra) if static_ci else []
+    if static_ci and not all(stage.get("skipped") is True for stage in (s3h, s3p)):
+        veto_flags.append("G3: inconsistent static evidence")
+    if any(stage.get("ok") is False and not stage.get("skipped") for stage in (s3h, s3p)):
+        veto_flags.append("G3: failed render evidence")
 
     # --- D1: 叙事架构与真值可信度 (14%) ---
     d1 = 3.8
@@ -100,7 +157,7 @@ def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
         d1 += 0.9
     if extra.get("adversarial_b6_blocked"):
         d1 += 1.0
-    if "blind_d1_hierarchy" in comp:
+    if not static_ci and "blind_d1_hierarchy" in comp:
         d1 = d1 * 0.60 + float(comp["blind_d1_hierarchy"]) * 0.40 + 0.45
     d1 = min(round(d1, 2), 9.5)
     if prose.get("prompt_leak_count", 0) > 0:
@@ -138,7 +195,7 @@ def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
 
     has_blind_eval = "human_calibrated_d2" in comp or (
         "blind_d2_aesthetics" in comp and "pairwise_win_rate" in comp)
-    if has_blind_eval:
+    if has_blind_eval and not static_ci:
         if "human_calibrated_d2" in comp:
             # Direct human-anchored + blind-verified macro/micro aesthetic score
             hc = float(comp["human_calibrated_d2"])
@@ -152,7 +209,7 @@ def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
         cap = 6.2 if dead_boxes > 0 else 7.2
         d2 = min(round(d2_base, 2), cap)
 
-    if s3h.get("total_overflow_slides", 0) > 0 or s3h.get("total_overlaps", 0) > 0:
+    if has_layout_defects(s2, html_a, pptx_a, s3h, s3p):
         veto_flags.append("G3-Cap: rendered_overflow_or_overlap")
         d2 = min(d2, 5.0)
     d2 = max(1.0, min(d2, 9.6))
@@ -170,11 +227,11 @@ def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
         d3 += 0.5
     if html_a.get("ok") and html_a.get("offline_zero_cdn"):
         d3 += 0.7
-    if (s3p.get("vector_pdf_check") or {}).get("selectable_vector_pdf"):
+    if not static_ci and not s3p.get("skipped") and (s3p.get("vector_pdf_check") or {}).get("selectable_vector_pdf"):
         d3 += 0.7
     d3 = min(round(d3, 2), 9.4)
     if not pptx_a.get("ok") or ef < 0.85:
-        veto_flags.append("G1-Cap: pptx_not_natively_editable")
+        veto_flags.append("G1-Cap: pptx_not_natively_editable" if ef < 0.85 else "G1-Cap: pptx_audit_failed")
         d3 = min(d3, 2.0)
 
     # --- D4: 数据图表与专业图解能力 (12%) ---
@@ -187,7 +244,7 @@ def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
         d4 += 0.8
     if extra.get("diagram_archetypes_supported", 0) >= 5:
         d4 += 0.45
-    if "blind_d4_data_clarity" in comp:
+    if not static_ci and "blind_d4_data_clarity" in comp:
         d4 = round(d4 * 0.55 + float(comp["blind_d4_data_clarity"]) * 0.45, 2)
     d4 = min(round(d4, 2), 9.5)
 
@@ -214,13 +271,19 @@ def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
         d8 = min(d8, 4.0)
 
     scores = {"D1": d1, "D2": d2, "D3": d3, "D4": d4, "D5": d5, "D6": d6, "D7": d7, "D8": d8}
-    # Preserve full precision for the acceptance gate before formatting.
-    weighted = round(sum(scores[k] * WEIGHTS[k] for k in WEIGHTS), 10)
+    # Compare only the six independently observable dimensions in CI. Keep
+    # D3 on its original scale without granting the optional PDF bonus.
+    excluded = {"D2", "D7"} if static_ci else set()
+    weights = {key: weight for key, weight in WEIGHTS.items() if key not in excluded}
+    denominator = round(sum(weights.values()), 10)
+    weighted = round(sum(scores[k] * weights[k] for k in weights) / denominator, 10)
+    if static_ci and veto_flags:
+        weighted = min(weighted, 6.0)
     total = score(weighted)
-    visual = compute_visual_score(d1, d2, d4)
-    scores = {k: score(v) for k, v in scores.items()}
+    visual = None if static_ci else compute_visual_score(d1, d2, d4)
+    scores = {k: None if k in excluded else score(v) for k, v in scores.items()}
 
-    runtime_verified = all(stage.get("ok") and not stage.get("skipped")
+    runtime_verified = not static_ci and all(stage.get("ok") and not stage.get("skipped")
                            and stage.get("evidence_level") == "local-runtime" for stage in (s3h, s3p))
     evidence_level = (
         "human-calibrated + local-runtime"
@@ -233,20 +296,26 @@ def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
     subj_entry = {"name": subject_label, "visual_score": visual, "total": total, "evidence": evidence_level, "scores": scores, "veto_flags": veto_flags}
     all_rows = peer_rows + [subj_entry]
 
-    board = sorted(all_rows, key=lambda x: x["total"], reverse=True)
-    visual_board = sorted(all_rows, key=lambda x: x.get("visual_score", 0.0), reverse=True)
-    rank = next(i for i, row in enumerate(board, 1) if row is subj_entry)
-    visual_rank = next(i for i, row in enumerate(visual_board, 1) if row is subj_entry)
+    # Partial and full scores have different denominators. Do not rank them together.
+    board = [] if static_ci else sorted(all_rows, key=lambda x: x["total"], reverse=True)
+    visual_board = [] if static_ci else sorted(all_rows, key=lambda x: x["visual_score"], reverse=True)
+    rank = next((i for i, row in enumerate(board, 1) if row is subj_entry), None)
+    visual_rank = next((i for i, row in enumerate(visual_board, 1) if row is subj_entry), None)
 
-    target = 8.5 if has_blind_eval else (8.2 if runtime_verified else 8.0)
+    target = 8.5 if static_ci or has_blind_eval else (8.2 if runtime_verified else 8.0)
     display = {"total_score": total, "visual_taste_score": visual, "target_score": target, **scores}
 
     return {
         "benchmark": "PPT-Skill-Bench v1.2",
         "subject": subject_label,
-        "evidence_level": evidence_level,
+        "evidence_level": "static-ci" if static_ci else evidence_level,
+        "included_weights": weights,
+        "weight_denominator": denominator,
+        "not_run": [name for name, stage in (("stage3_html", s3h), ("stage3_pptx", s3p))
+                    if not stage or stage.get("skipped")],
+        "static_geometry": pptx_a.get("static_geometry"),
         "score_scale": 10,
-        "display": {k: f"{v:.1f} / 10" for k, v in display.items()},
+        "display": {k: "not_run" if v is None else f"{v:.1f} / 10" for k, v in display.items()},
         "target_score": target,
         "target_met": weighted >= target and len(veto_flags) == 0,
         "total_score": total,
@@ -256,8 +325,8 @@ def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
         "veto_gates_passed": len(veto_flags) == 0,
         "veto_flags": veto_flags,
         "scores": scores,
-        "aesthetic_telemetry": aesth,
-        "competitive_eval": comp or None,
+        "aesthetic_telemetry": {} if s3h.get("skipped") else aesth,
+        "competitive_eval": None if static_ci else (comp or None),
         "footprint": fp,
         "visual_leaderboard": [
             {"rank": i, "name": r["name"], "visual_score": r.get("visual_score", 0.0), "total": r["total"]}
@@ -281,6 +350,8 @@ def main() -> None:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(out_s + "\n", encoding="utf-8")
     print(out_s)
+    if not report["target_met"]:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

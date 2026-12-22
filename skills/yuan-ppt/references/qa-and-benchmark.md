@@ -27,11 +27,13 @@
 - **八维加权**采用 10 分制，D1 叙事可信度占 14%，D2 视觉设计占 24%，D3 原生编辑与格式兼容占 18%，D4 图表占 12%，D5 编辑和批注、D6 模板与导入、D7 视觉检查、D8 工程与合规各占 8%。
 - **独立视觉分**由 D2（80%）、D4（12%）和 D1（8%）加权。无外部校准时 D2 最高为 7.2 / 10，检测到半空框时最高为 6.2 / 10。渲染溢出或重叠时最高为 5.0 / 10。
 - **报告格式**中总分、视觉分、目标、各维分和榜单分均为一位小数。数值字段供程序读取，`display` 用于展示，例如 `8.5 / 10`。分数范围为 0.0 至 10.0。胜率为 0 至 1 的比例，字号、覆盖率、碰撞数保留测量单位。
-- **验收**使用展示舍入前的加权总分，且必须通过全部否决门。静态与命令行证据的目标是 8.0 / 10，双端本机实渲为 8.2 / 10，外部校准为 8.5 / 10。CI 跳过实渲，只强制检查否决门和流程完整性，须另外查看 `target_met`。
+- **验收**使用展示舍入前的加权总分，且必须通过全部否决门。静态 CI 的目标为 8.5 / 10，双端本机实渲为 8.2 / 10，外部校准为 8.5 / 10。评分命令与自测在未达标或触发否决门时返回退出码 1。
+- **静态 CI** 运行 `python3 skills/yuan-ppt/evals/run_self_test.py --ci`。仅将 D1、D3、D4、D5、D6、D8 的原始加权和除以 0.68。D3 不计矢量 PDF 加分。D2、D7、独立视觉分的数值为 `null`，展示为 `not_run`，静态分不参与完整榜单。报告的 `not_run` 列出未执行的两端渲染。
+- **静态否决门**覆盖模板套话、内容漂移、原生编辑、合规及可验证的布局问题。PPTX 检查顶层未旋转的非空文本框，越界或两轴各重叠至少 1 磅即失败。HTML 检查输出文件的 `:root` 配色及 16 套人格，正文、辅助文字与封面文字对比度至少 4.5:1，正文强调色至少 3.0:1。缺少必需证据或触发否决门时静态总分最高为 6.0 / 10。字形裁切、最终 CSS 层叠与真实渲染仍需 Stage 3 验证。
 
 ### 证据输入
 
-将前三阶段 JSON 报告分别放在 `evidence-bundle.json` 的 `stage1`、`stage2`、`stage3_html` 与 `stage3_pptx` 字段。跳过的渲染须写明 `{"skipped": true}`。可在 `suite` 中附加实测结果。自测命令 `python3 skills/yuan-ppt/evals/run_self_test.py --out-dir ./output/self-test` 会生成使用合成用例的完整示例。
+将前三阶段 JSON 报告分别放在 `evidence-bundle.json` 的 `stage1`、`stage2`、`stage3_html` 与 `stage3_pptx` 字段。静态 CI 使用 `"evaluation_mode": "static-ci"`，两个渲染字段均写入 `{"skipped": true, "status": "not_run"}`。`suite` 记录配色、模板与补丁回写等检查结果。自测命令 `python3 skills/yuan-ppt/evals/run_self_test.py --out-dir ./output/self-test` 会生成使用合成用例的完整示例。
 
 外部评审可填写 `competitive_eval.human_calibrated_d2`，或同时提供 `blind_d2_aesthetics` 与 `pairwise_win_rate`。对比行 `live_competitor_board` 必须包含 `name`、`total` 与 `visual_score`。以下为输入格式示例，使用时需替换为实测值。
 

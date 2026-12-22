@@ -27,6 +27,7 @@ The recipient’s editing, offline playback and template requirements determine 
 [PPT-Skill-Bench v1.2](skills/yuan-ppt/scripts/bench_score.py) weights narrative at 14%, visual design at 24%, native editing at 18%, charts at 12%, and comments, templates, QA and compliance at 8% each. Four separate gates cover compliance, editability, content integrity and layout.
 
 - All totals, visual scores, targets, dimensions and leaderboard scores use one decimal place, e.g. **8.5 / 10**. See the [scoring protocol](skills/yuan-ppt/references/qa-and-benchmark.md).
+- Static CI normalizes six measured dimensions by their combined weight of 68% and requires **8.5 / 10**. D2, D7 and the independent visual score are marked `not_run`. Static results stay off the full leaderboard.
 - **Separate visual and full-stack scores**: `bench_score.py` reports `visual_taste_score` (visual presentation quality) independently from `total_score` (full-stack engineering score) so OOXML or licensing points never hide layout weaknesses.
 - **Anti-inflation ceiling**: Without external blinded calibration, `D2` (visual architecture and anti-template craft, `24%` weight) caps at `7.2 / 10`, and drops to `6.2 / 10` if headless Chromium detects half-empty dead boxes (`dead_boxes > 0`).
 
@@ -182,6 +183,9 @@ Install pytest, then run unit tests, repository integrity checks, and the full e
 python3 -W error -m pytest -q
 python3 -W error -m unittest discover -s tests -v
 python3 -W error scripts/check_repository.py
+# Static checks without browser or LibreOffice rendering
+python3 -W error skills/yuan-ppt/evals/run_self_test.py --ci
+# Full local evaluation with both renderers installed
 python3 -W error skills/yuan-ppt/evals/run_self_test.py
 ```
 

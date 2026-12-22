@@ -31,7 +31,9 @@ def test_cli_outputs_ten_point_json(tmp_path):
     }))
     result = subprocess.run([sys.executable, str(SCRIPTS / "bench_score.py"), "--evidence", str(src),
                              "--repo-root", str(ROOT), "--out", str(dest)],
-                            check=True, capture_output=True, text=True)
+                            capture_output=True, text=True)
+    # An incomplete evidence bundle must still serialize the report before failing.
+    assert result.returncode == 1
     report = json.loads(result.stdout)
     assert report == json.loads(dest.read_text())
     assert report["score_scale"] == 10

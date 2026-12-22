@@ -27,6 +27,7 @@
 [PPT-Skill-Bench v1.2](skills/yuan-ppt/scripts/bench_score.py) 对叙事、视觉、编辑能力、图表、批注、模板、质检、合规分别赋予 14%、24%、18%、12%、8%、8%、8%、8% 的权重。四项单独检查覆盖合规、原生可编辑性、内容可信度和版面完整性。
 
 - 总分、视觉分、目标、八维得分及榜单统一按一位小数展示，如 **8.5 / 10**。详见[评测协议](skills/yuan-ppt/references/qa-and-benchmark.md)。
+- 静态 CI 用六项可测维度的 68% 权重归一化，门槛为 **8.5 / 10**。D2、D7 和独立视觉分标为 `not_run`，静态分不参加完整榜单。
 - **视觉与工程分别评分**：`bench_score.py` 单独输出 `visual_taste_score`（纯视觉表现）和 `total_score`（全栈能力），避免靠原生 OOXML 或许可证加分掩盖排版问题。
 - **防自评通胀封顶**：未接入外部盲评校准时，`D2`（视觉审美与反模板力，权重 `24%`）默认封顶在 `7.2 / 10`；若无头 Chromium 检测到半空死框（`dead_boxes > 0`），自动压低至 `6.2 / 10`。
 
@@ -183,6 +184,9 @@ python3 "$SKILL_DIR/scripts/apply_patch.py" --ir ./my-deck/deck-ir.json --patch 
 python3 -W error -m pytest -q
 python3 -W error -m unittest discover -s tests -v
 python3 -W error scripts/check_repository.py
+# 轻量静态检查，跳过浏览器和 LibreOffice 实渲
+python3 -W error skills/yuan-ppt/evals/run_self_test.py --ci
+# 完整本机评测，需安装两端渲染依赖
 python3 -W error skills/yuan-ppt/evals/run_self_test.py
 ```
 

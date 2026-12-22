@@ -159,18 +159,26 @@ def run_suite(work_dir: Path, ci_mode: bool = False) -> dict[str, Any]:
 
     # 3. Stage 2 Output Audit
     s2_out = qa_dir / "stage2-audit.json"
-    run_cmd([sys.executable, str(SCRIPTS / "audit_outputs.py"), "--ir", str(b1_ir_path), "--pptx", str(pptx_path), "--html", str(html_path), "--out", str(s2_out)])
-    stage2 = json.loads(s2_out.read_text(encoding="utf-8"))
+    # Preserve the failed audit as evidence for a failing CI score. Use this
+    # process's stdout so a previous report cannot mask a crashed command.
+    audit = run_cmd([sys.executable, str(SCRIPTS / "audit_outputs.py"), "--ir", str(b1_ir_path),
+                     "--pptx", str(pptx_path), "--html", str(html_path), "--out", str(s2_out)],
+                    expect_codes=(0, 1) if ci_mode else (0,))
+    stage2 = json.loads(audit.stdout)
+    if audit.returncode != int(not stage2["ok"]):
+        raise RuntimeError("Audit status did not match its exit code")
 
     # Verify protectedRegion attribute exists in HTML
     html_raw = html_path.read_text(encoding="utf-8")
     protected_ok = 'data-protected-region=' in html_raw and 'data-image-fit=' in html_raw
 
     # 4. Stage 3a Chromium Pipe-CDP & Stage 3b LibreOffice Visual QA (skipped in CI)
-    stage3_html: dict[str, Any] = {"ok": True, "skipped": True, "evidence_level": "ci-skipped"}
-    stage3_pptx: dict[str, Any] = {"ok": True, "skipped": True, "evidence_level": "ci-skipped"}
+    stage3_html: dict[str, Any] = {"skipped": True, "status": "not_run"}
+    stage3_pptx: dict[str, Any] = {"skipped": True, "status": "not_run"}
     repair_path = qa_dir / "repair_packet.json"
-    if not ci_mode and shutil.which("node"):
+    if not ci_mode and not shutil.which("node"):
+        raise RuntimeError("Full verification requires Node.js. Use --ci for static checks.")
+    if not ci_mode:
         pdf_path = dist_dir / "deck.pdf"
         run_cmd(["node", str(SCRIPTS / "build_pdf_and_qa.mjs"), "--html", str(html_path), "--out-dir", str(qa_dir), "--pdf-out", str(pdf_path)])
         stage3_html = json.loads((qa_dir / "stage3-html-qa.json").read_text(encoding="utf-8"))
@@ -271,13 +279,15 @@ def run_suite(work_dir: Path, ci_mode: bool = False) -> dict[str, Any]:
         and drift_caught
     )
 
-    # 10. Verify all 8 personas pass WCAG contrast, cover all 4 structural families, & all 14 chart types load
+    # 10. Verify the 16 palettes and eight layout families.
     sys.path.insert(0, str(SCRIPTS))
     from audit_outputs import PERSONAS, wcag_contrast  # noqa: E402
     all_wcag_ok = all(
         wcag_contrast(p["ink"], p["bg"]) >= 4.5
+        and wcag_contrast(p["muted"], p["bg"]) >= 4.5
         and wcag_contrast(p["cover_ink"], p["cover_bg"]) >= 4.5
         and wcag_contrast(p["accent"], p["bg"]) >= 3.0
+        and wcag_contrast(p["cover_accent"], p["cover_bg"]) >= 4.5
         for p in PERSONAS.values()
     )
     families = {p.get("layout_family") for p in PERSONAS.values() if p.get("layout_family")}
@@ -302,6 +312,7 @@ def run_suite(work_dir: Path, ci_mode: bool = False) -> dict[str, Any]:
 
     evidence_bundle: dict[str, Any] = {
         "subject": "yuan-ppt v1.4.0",
+        "evaluation_mode": "static-ci" if ci_mode else "full",
         "stage1": stage1,
         "stage2": stage2,
         "stage3_html": stage3_html,
@@ -330,8 +341,11 @@ def run_suite(work_dir: Path, ci_mode: bool = False) -> dict[str, Any]:
     ev_path.write_text(json.dumps(evidence_bundle, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     bench_out = work_dir / "bench-score.json"
-    run_cmd([sys.executable, str(SCRIPTS / "bench_score.py"), "--evidence", str(ev_path), "--repo-root", str(REPO_ROOT), "--out", str(bench_out)])
-    bench = json.loads(bench_out.read_text(encoding="utf-8"))
+    result = run_cmd([sys.executable, str(SCRIPTS / "bench_score.py"), "--evidence", str(ev_path),
+                      "--repo-root", str(REPO_ROOT), "--out", str(bench_out)], expect_codes=(0, 1))
+    bench = json.loads(result.stdout)
+    if result.returncode != int(not bench["target_met"]):
+        raise RuntimeError("Benchmark status did not match its exit code")
     return bench
 
 
@@ -348,7 +362,7 @@ def main() -> None:
             bench = run_suite(Path(d), ci_mode=args.ci)
 
     print(json.dumps(bench, ensure_ascii=False, indent=2))
-    if not bench["veto_gates_passed"] or (not args.ci and not bench["target_met"]):
+    if not bench["target_met"] or (not args.ci and bench["not_run"]):
         sys.exit(1)
 
 
