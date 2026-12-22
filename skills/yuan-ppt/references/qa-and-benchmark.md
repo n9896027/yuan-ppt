@@ -1,4 +1,4 @@
-# 四阶质检闭环、独立盲审与 `PPT-Skill-Bench v1.1` 评测协议
+# 四阶质检闭环、独立盲审与 `PPT-Skill-Bench v1.2` 评测协议
 
 ## 1. 四阶 Fail-Closed 质检流水线
 
@@ -21,8 +21,23 @@
 列出必须修复的 P0 缺陷与建议优化的 P1 项，不改写原始事实。
 ```
 
-## 2. `PPT-Skill-Bench v1.0` 评分规则
+## 2. `PPT-Skill-Bench v1.2` 评分规则
 
 - **四道否决/封顶门**：`G0` 合规安全、`G1` 真实可编辑、`G2` 反伪造、`G3` 零致命破版。触发即加注封顶，禁止用总分掩盖主链失效。
-- **八维加权（总分 100）**：`D1 叙事可信 16%` + `D2 视觉反模板 16%` + `D3 原生可编辑双轨 18%` + `D4 数据图表 12%` + `D5 协同精修 10%` + `D6 模板多源 10%` + `D7 视觉质检自愈 10%` + `D8 工程合规 8%`。
-- **证据分级诚实声明**：静态源码审计标 `static-code`，本机实跑产物验算标 `local-runtime`，双盲多人实测标 `blind-paired-eval`，绝不跨级混报。
+- **八维加权**采用 10 分制，D1 叙事可信度占 14%，D2 视觉设计占 24%，D3 原生编辑与格式兼容占 18%，D4 图表占 12%，D5 编辑和批注、D6 模板与导入、D7 视觉检查、D8 工程与合规各占 8%。
+- **独立视觉分**由 D2（80%）、D4（12%）和 D1（8%）加权。无外部校准时 D2 最高为 7.2 / 10，检测到半空框时最高为 6.2 / 10。渲染溢出或重叠时最高为 5.0 / 10。
+- **报告格式**中总分、视觉分、目标、各维分和榜单分均为一位小数。数值字段供程序读取，`display` 用于展示，例如 `8.5 / 10`。分数范围为 0.0 至 10.0。胜率为 0 至 1 的比例，字号、覆盖率、碰撞数保留测量单位。
+- **验收**使用展示舍入前的加权总分，且必须通过全部否决门。静态与命令行证据的目标是 8.0 / 10，双端本机实渲为 8.2 / 10，外部校准为 8.5 / 10。CI 跳过实渲，只强制检查否决门和流程完整性，须另外查看 `target_met`。
+
+### 证据输入
+
+将前三阶段 JSON 报告分别放在 `evidence-bundle.json` 的 `stage1`、`stage2`、`stage3_html` 与 `stage3_pptx` 字段。跳过的渲染须写明 `{"skipped": true}`。可在 `suite` 中附加实测结果。自测命令 `python3 skills/yuan-ppt/evals/run_self_test.py --out-dir ./output/self-test` 会生成使用合成用例的完整示例。
+
+外部评审可填写 `competitive_eval.human_calibrated_d2`，或同时提供 `blind_d2_aesthetics` 与 `pairwise_win_rate`。对比行 `live_competitor_board` 必须包含 `name`、`total` 与 `visual_score`。以下为输入格式示例，使用时需替换为实测值。
+
+```json
+{
+  "competitive_eval": {"blind_d2_aesthetics": 8.5, "pairwise_win_rate": 0.75},
+  "live_competitor_board": [{"name": "示例", "total": 8.2, "visual_score": 8.4}]
+}
+```

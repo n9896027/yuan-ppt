@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-run_self_test.py — End-to-End Deterministic Self-Test & PPT-Skill-Bench v1.0 Runner.
+run_self_test.py — End-to-End Deterministic Self-Test & PPT-Skill-Bench v1.2 Runner.
 
 Executes the full real pipeline on isolated temporary (or --out-dir) workspaces:
   1. B1 Commercial Due-Diligence 9-slide deck (+ protectedRegion figure explainer slide):
@@ -12,7 +12,7 @@ Executes the full real pipeline on isolated temporary (or --out-dir) workspaces:
   4. Browser Micro-Editor & @slide-comment Round-Trip Sync (`apply_patch.py` -> recompile HTML & PPTX)
   5. B2 Corporate Template Preservation (`template_bridge.py inspect` + `fill` + `--original` audit)
   6. B6 Adversarial Dirty & Credential Fail-Closed Suite (secret exit code 2, prompt leak, slop, drift)
-  7. Runs `bench_score.py` on observed real artifacts and prints verified PPT-Skill-Bench v1.0 score!
+  7. Runs `bench_score.py` on observed real artifacts and prints verified PPT-Skill-Bench v1.2 score!
 """
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from lxml import html
 from PIL import Image, ImageDraw
 from pptx import Presentation
 
@@ -165,7 +166,7 @@ def run_suite(work_dir: Path, ci_mode: bool = False) -> dict[str, Any]:
     html_raw = html_path.read_text(encoding="utf-8")
     protected_ok = 'data-protected-region=' in html_raw and 'data-image-fit=' in html_raw
 
-    # 4. Stage 3a Chromium Pipe-CDP & Stage 3b LibreOffice Visual QA (skipped only in CI if binaries missing)
+    # 4. Stage 3a Chromium Pipe-CDP & Stage 3b LibreOffice Visual QA (skipped in CI)
     stage3_html: dict[str, Any] = {"ok": True, "skipped": True, "evidence_level": "ci-skipped"}
     stage3_pptx: dict[str, Any] = {"ok": True, "skipped": True, "evidence_level": "ci-skipped"}
     repair_path = qa_dir / "repair_packet.json"
@@ -187,7 +188,7 @@ def run_suite(work_dir: Path, ci_mode: bool = False) -> dict[str, Any]:
         ])
         stage3_pptx = json.loads((pptx_vis_dir / "stage3-pptx-qa.json").read_text(encoding="utf-8"))
     else:
-        repair_path.write_text(json.dumps({"ok": True, "p0_count": 0, "total_items": 0, "repairs": []}, indent=2) + "\n", encoding="utf-8")
+        repair_path.write_text(json.dumps({"ok": False, "skipped": True, "repairs": []}, indent=2) + "\n", encoding="utf-8")
 
     repair_pkt = json.loads(repair_path.read_text(encoding="utf-8"))
 
@@ -215,16 +216,23 @@ def run_suite(work_dir: Path, ci_mode: bool = False) -> dict[str, Any]:
         "edits": [{"slide_id": "s02-summary", "field": "action_title", "value": patched_title}],
         "comments": [{"id": "c-1", "slide_id": "s04-revenue-chart", "target": "action_title", "text": "补充说明 71% 在手订单合同口径"}],
     }, ensure_ascii=False, indent=2), encoding="utf-8")
-    patched_ir = work_dir / "deck-ir-patched.json"
+    patched_ir = b1_dir / "deck-ir-patched.json"
     p_res = json.loads(run_cmd([sys.executable, str(SCRIPTS / "apply_patch.py"), "--ir", str(b1_ir_path), "--patch", str(patch_file), "--out", str(patched_ir)]).stdout)
     p_html = work_dir / "patched.html"
     p_pptx = work_dir / "patched.pptx"
     run_cmd([sys.executable, str(SCRIPTS / "compile_html.py"), "--ir", str(patched_ir), "--out", str(p_html)])
     run_cmd([sys.executable, str(SCRIPTS / "compile_pptx.py"), "--ir", str(patched_ir), "--out", str(p_pptx)])
     prs_p = Presentation(str(p_pptx))
-    pptx_has_patch = any(patched_title in sh.text_frame.text for sl in prs_p.slides for sh in sl.shapes if sh.has_text_frame)
-    html_has_patch = patched_title in p_html.read_text(encoding="utf-8")
+    # Compare visible text, ignoring only the layout engine's word joiner.
+    pptx_has_patch = any(patched_title == sh.text.replace("\u2060", "")
+                         for sh in prs_p.slides[1].shapes if sh.has_text_frame)
+    document = html.fromstring(p_html.read_text(encoding="utf-8"))
+    headings = document.xpath('//section[@data-slide-id="s02-summary"]//*[@data-field="action_title"]')
+    html_has_patch = any(el.text_content() == patched_title for el in headings)
     patch_roundtrip_ok = bool(p_res.get("applied_edits") == 1 and p_res.get("applied_comments") == 1 and pptx_has_patch and html_has_patch)
+
+    if not patch_roundtrip_ok:
+        raise RuntimeError("patch did not reach both rendered titles")
 
     # 8. Test B2 Corporate Template Preservation
     b2_dir = work_dir / "b2_template"
@@ -275,7 +283,14 @@ def run_suite(work_dir: Path, ci_mode: bool = False) -> dict[str, Any]:
     families = {p.get("layout_family") for p in PERSONAS.values() if p.get("layout_family")}
     structural_families_ok = len(families) >= 8
     import chart_engine  # noqa: E402
-    chart_funcs = [n for n in dir(chart_engine) if n.startswith("render_") and n not in ("render_single", "render_chart_svg")]
+    from validate_ir import ALLOWED_DIAGRAM_TYPES
+    slides = Presentation(pptx_path).slides
+    waterfall_ok = any(
+        slide.get("chart", {}).get("type") == "waterfall"
+        and all(any(step["label"] in sh.text for sh in native.shapes if sh.has_text_frame)
+                for step in slide["chart"]["steps"])
+        for slide, native in zip(b1_ir["slides"], slides)
+    )
 
     # 11. Test reverse .pptx ingestion (`ingest_pptx.py`)
     ing_dir = work_dir / "ingested"
@@ -299,12 +314,12 @@ def run_suite(work_dir: Path, ci_mode: bool = False) -> dict[str, Any]:
             "structural_families_verified": structural_families_ok,
             "audition_3_styles_ok": audition_ok,
             "protected_region_verified": protected_ok,
-            "chart_types_supported": len(chart_funcs) + 1,  # + diverging_bar alias
-            "diagram_archetypes_supported": 6,
-            "waterfall_native_shapes_ok": True,
+            "chart_types_supported": len(chart_engine.RENDERERS),
+            "diagram_archetypes_supported": len(ALLOWED_DIAGRAM_TYPES),
+            "waterfall_native_shapes_ok": waterfall_ok,
             "patch_roundtrip_synced": patch_roundtrip_ok,
             "template_b2_preserved": template_ok,
-            "template_unused_placeholders_cleaned": fill_res.get("unused_placeholders_cleaned", 0) >= 0,
+            "template_unused_placeholders_cleaned": fill_res.get("unused_placeholders_cleaned", 0) > 0,
             "markdown_csv_intake_ok": md_ok,
             "pptx_reverse_ingest_ok": ing_ok,
             "repair_packet_ok": bool(repair_pkt.get("ok")),
@@ -321,7 +336,7 @@ def run_suite(work_dir: Path, ci_mode: bool = False) -> dict[str, Any]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Yuan-PPT End-to-End Self-Test & PPT-Skill-Bench v1.0 Runner")
+    parser = argparse.ArgumentParser(description="Yuan-PPT End-to-End Self-Test & PPT-Skill-Bench v1.2 Runner")
     parser.add_argument("--ci", action="store_true", help="Skip Chromium/LibreOffice visual steps in headless CI")
     parser.add_argument("--out-dir", type=Path, help="Persist generated artifacts and contact sheets to this directory")
     args = parser.parse_args()

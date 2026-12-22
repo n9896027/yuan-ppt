@@ -1,24 +1,10 @@
 #!/usr/bin/env python3
-"""
-bench_score.py — Executable PPT-Skill-Bench v1.2 Human-Calibrated Dual-Ruler Scoring Engine.
-
-Key Calibration Upgrades in PPT-Skill-Bench v1.2 (Anchored to Human Subjective Ground Truth):
-  1. Separates `visual_taste_score` (0..100 Pure Visual Rank) from `total_score` (0..100 Full-Stack Skill Score),
-     so native OOXML / license points NEVER disguise a #3 visual deck as #1 in aesthetics!
-  2. Elevates `D2` (Visual Architecture, Macro Color-Block Rhythm & Anti-Slop) weight from 16% -> 24%
-     (the single largest weight in the benchmark) and decomposes `D2` into:
-       - Macro Composition & Surface Tension (55%): full-bleed split geometry, focal spotlight anchoring,
-         multi-slide color/surface pacing, modern typographic authority (where human eyes judge #1 guizang
-         & #2 frontend-slides above uniform framed decks)
-       - Spatial Balance & Density (25%): zero half-empty boxes (`dead_boxes == 0`), balanced vertical fill
-       - Micro Execution & Cleanliness (20%): WCAG contrast, zero collisions, zero HUD/watermark pollution
-  3. Preserves strict anti-inflation ceiling: without external human/blind comparative calibration,
-     `D2` is strictly capped at <= 7.20.
-"""
+"""PPT-Skill-Bench v1.2. Report separate visual and overall scores out of ten."""
 from __future__ import annotations
 
 import argparse
 import json
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any
 
@@ -34,12 +20,26 @@ WEIGHTS = {
 }
 
 STATIC_REFERENCE_BENCHMARK = [
-    {"name": "siril9/presentation-skill", "stars": 112, "visual_score": 71.0, "total": 78.60, "evidence": "static-code"},
-    {"name": "carnot-tech/jinba-consulting-pptx", "stars": 1681, "visual_score": 70.0, "total": 76.80, "evidence": "static-code"},
-    {"name": "anthropics/skills (pptx)", "stars": 202644, "visual_score": 68.0, "total": 74.20, "evidence": "static-code"},
-    {"name": "alchaincyf/huashu-design", "stars": 31306, "visual_score": 74.0, "total": 71.50, "evidence": "static-code"},
-    {"name": "ningzimu/codex-ppt + editppt", "stars": 8286, "visual_score": 73.0, "total": 70.80, "evidence": "static-code"},
+    {"name": "siril9/presentation-skill", "visual_score": 7.1, "total": 7.9, "evidence": "static-code"},
+    {"name": "carnot-tech/jinba-consulting-pptx", "visual_score": 7.0, "total": 7.7, "evidence": "static-code"},
+    {"name": "anthropics/skills (pptx)", "visual_score": 6.8, "total": 7.4, "evidence": "static-code"},
+    {"name": "alchaincyf/huashu-design", "visual_score": 7.4, "total": 7.2, "evidence": "static-code"},
+    {"name": "ningzimu/codex-ppt + editppt", "visual_score": 7.3, "total": 7.1, "evidence": "static-code"},
 ]
+
+
+def score(value: float) -> float:
+    if type(value) not in (int, float) or not 0 <= value <= 10:
+        raise ValueError("expected a finite numeric score from 0 to 10")
+    return float(Decimal(str(value)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+
+def peer_entry(row: dict[str, Any]) -> dict[str, Any]:
+    entry = {"name": row["name"], "total": score(row["total"]),
+             "visual_score": score(row["visual_score"]), "evidence": row.get("evidence", "external")}
+    if "scores" in row:
+        entry["scores"] = {k: score(v) for k, v in row["scores"].items() if k in WEIGHTS}
+    return entry
 
 
 def measure_skill_footprint(repo_root: Path) -> dict[str, Any]:
@@ -58,9 +58,8 @@ def measure_skill_footprint(repo_root: Path) -> dict[str, Any]:
     }
 
 
-def compute_visual_score_100(d1: float, d2: float, d4: float) -> float:
-    """Human-anchored pure visual presentation score (0..100): 80% D2 Macro/Micro Aesthetics + 12% D4 Charts + 8% D1 Hierarchy."""
-    return round((d2 * 0.80 + d4 * 0.12 + d1 * 0.08) * 10.0, 2)
+def compute_visual_score(d1: float, d2: float, d4: float) -> float:
+    return score(round(d2 * 0.80 + d4 * 0.12 + d1 * 0.08, 10))
 
 
 def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
@@ -70,12 +69,25 @@ def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
     s3h = ev.get("stage3_html") or {}
     s3p = ev.get("stage3_pptx") or {}
     extra = ev.get("suite") or {}
-    comp = ev.get("competitive_eval") or {}
+    external = ev.get("competitive_eval") or {}
+    comp = {k: score(external[k]) for k in ("blind_d1_hierarchy", "blind_d2_aesthetics",
+            "human_calibrated_d2", "blind_d4_data_clarity") if k in external}
+    if "pairwise_win_rate" in external:
+        rate = external["pairwise_win_rate"]
+        if type(rate) not in (int, float) or not 0 <= rate <= 1:
+            raise ValueError("pairwise_win_rate must be in [0, 1]")
+        comp["pairwise_win_rate"] = rate
 
     pptx_a = s2.get("pptx") or {}
     html_a = s2.get("html") or {}
     prose = s1.get("prose_scan") or {}
-    aesth = s3h.get("aesthetic_telemetry") or {}
+    # Telemetry is measured in counts, ratios and pixels, never in points.
+    telemetry = s3h.get("aesthetic_telemetry") or {}
+    aesth = {k: telemetry[k] for k in (
+        "total_dead_boxes", "typographic_scale_ratio", "split_or_spotlight_slides",
+        "substrate_craft_slides", "safe_masked_substrate_slides", "max_display_font_px",
+        "median_body_font_px", "svg_text_overlaps", "svg_text_overflows",
+    ) if k in telemetry}
     veto_flags: list[str] = []
 
     # --- D1: 叙事架构与真值可信度 (14%) ---
@@ -124,7 +136,9 @@ def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
         if safe_substrate_slides >= 3:
             d2_base += 0.20  # Automatic reading-zone safe attenuation (prevents glyph-over-text noise)
 
-    if comp and ("human_calibrated_d2" in comp or ("blind_d2_aesthetics" in comp and "pairwise_win_rate" in comp)):
+    has_blind_eval = "human_calibrated_d2" in comp or (
+        "blind_d2_aesthetics" in comp and "pairwise_win_rate" in comp)
+    if has_blind_eval:
         if "human_calibrated_d2" in comp:
             # Direct human-anchored + blind-verified macro/micro aesthetic score
             hc = float(comp["human_calibrated_d2"])
@@ -135,7 +149,7 @@ def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
             win_rate = float(comp["pairwise_win_rate"])
             d2 = round(d2_base * 0.30 + blind_aesth * 0.50 + (win_rate * 10.0) * 0.20, 2)
     else:
-        cap = 6.20 if dead_boxes > 0 else 7.20
+        cap = 6.2 if dead_boxes > 0 else 7.2
         d2 = min(round(d2_base, 2), cap)
 
     if s3h.get("total_overflow_slides", 0) > 0 or s3h.get("total_overlaps", 0) > 0:
@@ -200,37 +214,43 @@ def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
         d8 = min(d8, 4.0)
 
     scores = {"D1": d1, "D2": d2, "D3": d3, "D4": d4, "D5": d5, "D6": d6, "D7": d7, "D8": d8}
-    total = round(sum(scores[k] * WEIGHTS[k] * 10.0 for k in WEIGHTS), 2)
-    visual_100 = compute_visual_score_100(d1, d2, d4)
+    # Preserve full precision for the acceptance gate before formatting.
+    weighted = round(sum(scores[k] * WEIGHTS[k] for k in WEIGHTS), 10)
+    total = score(weighted)
+    visual = compute_visual_score(d1, d2, d4)
+    scores = {k: score(v) for k, v in scores.items()}
 
-    runtime_verified = (s3h.get("evidence_level") == "local-runtime") and (s3p.get("evidence_level") == "local-runtime")
-    has_blind_eval = bool(comp and ("human_calibrated_d2" in comp or "blind_d2_aesthetics" in comp))
+    runtime_verified = all(stage.get("ok") and not stage.get("skipped")
+                           and stage.get("evidence_level") == "local-runtime" for stage in (s3h, s3p))
     evidence_level = (
-        "human-anchored + blind-eval + local-runtime"
+        "human-calibrated + local-runtime"
         if (runtime_verified and "human_calibrated_d2" in comp)
         else ("blind-competitive-eval + local-runtime" if (runtime_verified and has_blind_eval) else ("local-runtime (self-check capped)" if runtime_verified else "static-plus-cli"))
     )
 
     subject_label = str(ev.get("subject") or "yuan-ppt v1.4.0")
-    peer_rows = list(ev.get("live_competitor_board") or []) + STATIC_REFERENCE_BENCHMARK
-    subj_entry = {"name": subject_label, "stars": 0, "visual_score": visual_100, "total": total, "evidence": evidence_level, "scores": scores, "veto_flags": veto_flags}
+    peer_rows = [peer_entry(r) for r in (ev.get("live_competitor_board") or [])] + STATIC_REFERENCE_BENCHMARK
+    subj_entry = {"name": subject_label, "visual_score": visual, "total": total, "evidence": evidence_level, "scores": scores, "veto_flags": veto_flags}
     all_rows = peer_rows + [subj_entry]
 
     board = sorted(all_rows, key=lambda x: x["total"], reverse=True)
     visual_board = sorted(all_rows, key=lambda x: x.get("visual_score", 0.0), reverse=True)
-    rank = next(i for i, row in enumerate(board, 1) if row["name"] == subject_label)
-    visual_rank = next(i for i, row in enumerate(visual_board, 1) if row["name"] == subject_label)
+    rank = next(i for i, row in enumerate(board, 1) if row is subj_entry)
+    visual_rank = next(i for i, row in enumerate(visual_board, 1) if row is subj_entry)
 
-    target = 85.0 if has_blind_eval else (82.0 if runtime_verified else 80.0)
+    target = 8.5 if has_blind_eval else (8.2 if runtime_verified else 8.0)
+    display = {"total_score": total, "visual_taste_score": visual, "target_score": target, **scores}
 
     return {
         "benchmark": "PPT-Skill-Bench v1.2",
         "subject": subject_label,
         "evidence_level": evidence_level,
+        "score_scale": 10,
+        "display": {k: f"{v:.1f} / 10" for k, v in display.items()},
         "target_score": target,
-        "target_met": total >= target and len(veto_flags) == 0,
+        "target_met": weighted >= target and len(veto_flags) == 0,
         "total_score": total,
-        "visual_taste_score": visual_100,
+        "visual_taste_score": visual,
         "global_rank": rank,
         "visual_rank": visual_rank,
         "veto_gates_passed": len(veto_flags) == 0,
@@ -256,7 +276,7 @@ def main() -> None:
 
     ev = json.loads(args.evidence.read_text(encoding="utf-8"))
     report = score_from_evidence(ev, args.repo_root.resolve())
-    out_s = json.dumps(report, ensure_ascii=False, indent=2)
+    out_s = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False)
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(out_s + "\n", encoding="utf-8")

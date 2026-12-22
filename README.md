@@ -18,8 +18,9 @@
 
 ![五类 PPT 技能技术路线工程对比与 PPT-Skill-Bench v1.2 八维权重](docs/images/benchmark-architecture.png)
 
-- **把纯视觉分与全栈工程分拆开算**：`bench_score.py` 单独输出 `visual_taste_score`（纯视觉表现）和 `total_score`（全栈能力），避免靠原生 OOXML 或许可证加分掩盖排版问题。
-- **防自评通胀封顶**：未接入外部盲评校准时，`D2`（视觉审美与反模板力，权重 `24%`）默认封顶在 `7.20 / 10`；若无头 Chromium 检测到半空死框（`dead_boxes > 0`），自动压低至 `6.20`。
+- 总分、视觉分、目标、八维得分及榜单统一按一位小数展示，如 **8.5 / 10**。详见[评测协议](skills/yuan-ppt/references/qa-and-benchmark.md)。
+- **视觉与工程分别评分**：`bench_score.py` 单独输出 `visual_taste_score`（纯视觉表现）和 `total_score`（全栈能力），避免靠原生 OOXML 或许可证加分掩盖排版问题。
+- **防自评通胀封顶**：未接入外部盲评校准时，`D2`（视觉审美与反模板力，权重 `24%`）默认封顶在 `7.2 / 10`；若无头 Chromium 检测到半空死框（`dead_boxes > 0`），自动压低至 `6.2 / 10`。
 
 ## 双轨同源架构与双向改稿
 
@@ -89,7 +90,7 @@
 1. **Stage 1 · IR 契约、凭据与去 AI 味门禁（[`validate_ir.py`](skills/yuan-ppt/scripts/validate_ir.py) + [`prose_gate.py`](skills/yuan-ppt/scripts/prose_gate.py)）**：检出疑似密钥、Token 或私钥立即以退出码 `2` 中止且不回显敏感字串；单次运行报全 Schema、视觉宽度预算与图表契约错误，同时核查证据总账（`fact` / `observation` / `inference` / `illustrative`）和生图提示词外泄；提供 `--draft-ir` 比对改写前后数字、量纲与引用标号 `[N]` 及代码标识符是否零漂移；加 `--check-urls` 可执行防 SSRF 的公开链接探活。
 2. **Stage 2 · OOXML 可编辑深度与 WCAG 探针（[`audit_outputs.py`](skills/yuan-ppt/scripts/audit_outputs.py)）**：逐个校验 `.pptx` 内部 XML 合法性、自定义主题、原生图表/表格/讲者备注数量与 `editableFidelity`，同时检查 `.html` 的离线零外链、WCAG 对比度、快捷键模块与白标状态。
 3. **Stage 3 · 双渲染视觉巡检与自愈包（[`build_pdf_and_qa.mjs`](skills/yuan-ppt/scripts/build_pdf_and_qa.mjs) + [`verify_pptx_visual.py`](skills/yuan-ppt/scripts/verify_pptx_visual.py)）**：无头 Chrome 逐页检查 DOM 溢出、元素重叠、断图与半空死框数；LibreOffice 将 `.pptx` 转为实渲页图并拼接 `pptx-contact-sheet.png` 与 `html-contact-sheet.png`，同时校验 PDF 字体是否可选中，汇总输出 `repair_packet.json`。
-4. **Stage 4 · `PPT-Skill-Bench v1.2` 评分（[`bench_score.py`](skills/yuan-ppt/scripts/bench_score.py)）**：读取前三阶段的真实输出报告与仓库体积（核心技能目录 `29` 个文件 / `~564 KB`，受 [`check_repository.py`](scripts/check_repository.py) 强制限制在 `<= 80` 文件且 `<= 3 MB`），核算四道否决门与八维得分。
+4. **Stage 4 · `PPT-Skill-Bench v1.2` 评分（[`bench_score.py`](skills/yuan-ppt/scripts/bench_score.py)）**：读取前三阶段的真实输出报告与仓库体积（技能目录受 [`check_repository.py`](scripts/check_repository.py) 强制限制在 `<= 80` 文件且 `<= 3 MB`），核算四道否决门与八维得分。
 
 ## 明确非目标（Non-Goals）
 
@@ -168,9 +169,10 @@ python3 "$SKILL_DIR/scripts/apply_patch.py" --ir ./my-deck/deck-ir.json --patch 
 
 ## 本地验证与目录结构
 
-在仓库根目录运行以下三条命令，可完整复现单元测试、仓库安全与链接核查，以及端到端合成评测（覆盖 9 页商业尽调双轨编译、3 风格试镜与 Markdown+CSV 导入，以及补丁回写、企业母版填装与 B6 凭据阻断测试）：
+安装测试依赖 pytest 后，在仓库根目录运行以下命令，可完整复现单元测试、仓库安全与链接核查，以及端到端合成评测（覆盖 9 页商业尽调双轨编译、3 风格试镜与 Markdown+CSV 导入，以及补丁回写、企业母版填装与 B6 凭据阻断测试）：
 
 ```bash
+python3 -W error -m pytest -q
 python3 -W error -m unittest discover -s tests -v
 python3 -W error scripts/check_repository.py
 python3 -W error skills/yuan-ppt/evals/run_self_test.py
@@ -181,11 +183,11 @@ yuan-ppt/
 ├── docs/images/                  # README 实渲配图（全部源自公开 MIT 合成样例）
 ├── scripts/check_repository.py   # 仓库完整性、版本同步、包体上限、隐私路径与 XSS 门禁
 ├── tests/                        # 单元测试套件（含 v1.3 语境解耦、图解、逆向提取与回写回归）
-└── skills/yuan-ppt/              # 可独立分发的技能包（29 文件 / ~564 KB）
+└── skills/yuan-ppt/              # 可独立分发的技能包
     ├── SKILL.md                  # 技能主入口与七道硬门
     ├── assets/                   # deck-ir.schema.json、personas.json（16 人格）、icons.json
     ├── references/               # 按需加载规范：叙事真值、视觉人格、OOXML 与评测标准
-    ├── scripts/                  # 15 个确定性 Python/Node 编译、审计与评分脚本
+    ├── scripts/                  # 确定性 Python/Node 编译、审计与评分脚本
     └── evals/                    # B1/B2/B6 合成用例与 run_self_test.py
 ```
 

@@ -19,7 +19,7 @@ metadata:
 - **叙事脊柱、Action Title、零心算证据总账与反伪造分级**：读 [references/story-and-truth.md](references/story-and-truth.md)。
 - **8 大结构版式家族 × 16 套设计人格、能量节奏、`protectedRegion` 构图与反 AI 模板清单**：读 [references/visual-personas.md](references/visual-personas.md)。
 - **原生 OOXML、SchemeColor、原生 `<c:chart>` 与企业 `.pptx/.potx` 母版保真填装**：读 [references/native-ooxml-and-templates.md](references/native-ooxml-and-templates.md)。
-- **四阶质检闭环、Fresh-Eye 独立盲审模板与 `PPT-Skill-Bench v1.0` 评分标准**：读 [references/qa-and-benchmark.md](references/qa-and-benchmark.md)。
+- **四阶质检闭环、Fresh-Eye 独立盲审模板与 `PPT-Skill-Bench v1.2` 评分标准**：读 [references/qa-and-benchmark.md](references/qa-and-benchmark.md)。
 
 ---
 
@@ -68,6 +68,6 @@ python3 "$SKILL_DIR/scripts/verify_pptx_visual.py" --pptx ./my-deck/dist/deck.pp
 # 6. 浏览器精修 / 批注回写闭环（改一次同步 HTML + PDF + PPTX）
 python3 "$SKILL_DIR/scripts/apply_patch.py" --ir ./my-deck/deck-ir.json --patch ./my-deck/deck-patch.json --out ./my-deck/deck-ir.json
 
-# 7. PPT-Skill-Bench v1.0 量化评分（读取真实产物报告，输出 4 否决门 + 8 维实证得分）
-python3 "$SKILL_DIR/scripts/bench_score.py" --qa-dir ./my-deck/qa --repo-root . --out ./my-deck/qa/bench-score.json
+# 7. PPT-Skill-Bench v1.2 量化评分（按评测协议汇总证据，输出如 8.5 / 10）
+python3 "$SKILL_DIR/scripts/bench_score.py" --evidence ./my-deck/qa/evidence-bundle.json --repo-root . --out ./my-deck/qa/bench-score.json
 ```

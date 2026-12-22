@@ -18,8 +18,9 @@ Different presentation skill paradigms optimize for different parts of the stack
 
 ![Comparison of five presentation skill architectures and PPT-Skill-Bench v1.2 weights and veto gates](docs/images/benchmark-architecture.png)
 
+- All totals, visual scores, targets, dimensions and leaderboard scores use one decimal place, e.g. **8.5 / 10**. See the [scoring protocol](skills/yuan-ppt/references/qa-and-benchmark.md).
 - **Separate visual and full-stack scores**: `bench_score.py` reports `visual_taste_score` (visual presentation quality) independently from `total_score` (full-stack engineering score) so OOXML or licensing points never hide layout weaknesses.
-- **Anti-inflation ceiling**: Without external blinded calibration, `D2` (visual architecture and anti-template craft, `24%` weight) caps at `7.20 / 10`, and drops to `6.20` if headless Chromium detects half-empty dead boxes (`dead_boxes > 0`).
+- **Anti-inflation ceiling**: Without external blinded calibration, `D2` (visual architecture and anti-template craft, `24%` weight) caps at `7.2 / 10`, and drops to `6.2 / 10` if headless Chromium detects half-empty dead boxes (`dead_boxes > 0`).
 
 ## Dual-Track Architecture & Patch Round-Trip
 
@@ -88,7 +89,7 @@ Every check writes machine-readable JSON reports and marks unrun browser or Libr
 1. **Stage 1 · IR Contract, Secret Guard & De-AI Gate ([`validate_ir.py`](skills/yuan-ppt/scripts/validate_ir.py), [`prose_gate.py`](skills/yuan-ppt/scripts/prose_gate.py))**: Exits with code `2` without echoing matched values if suspected secrets appear; reports schema, visual-width budget, chart contract, evidence ledger (`fact` / `observation` / `inference` / `illustrative`), and image-prompt leaks in one pass; verifies zero numeric, code, or citation drift with `--draft-ir`; supports SSRF-guarded URL checks via `--check-urls`.
 2. **Stage 2 · OOXML Editability & WCAG Probe ([`audit_outputs.py`](skills/yuan-ppt/scripts/audit_outputs.py))**: Validates XML parts inside `.pptx`, theme injection, native charts/tables/notes, and `editableFidelity`, plus offline zero-CDN compliance and WCAG contrast ratios on `.html`.
 3. **Stage 3 · Dual-Render Visual QA & Repair Packet ([`build_pdf_and_qa.mjs`](skills/yuan-ppt/scripts/build_pdf_and_qa.mjs), [`verify_pptx_visual.py`](skills/yuan-ppt/scripts/verify_pptx_visual.py))**: Inspects rendered slides in headless Chrome for DOM overflow, pairwise overlaps, broken images, and dead boxes; renders `.pptx` via LibreOffice into `pptx-contact-sheet.png`, checks selectable PDF fonts, and writes `repair_packet.json`.
-4. **Stage 4 · `PPT-Skill-Bench v1.2` Scoring ([`bench_score.py`](skills/yuan-ppt/scripts/bench_score.py))**: Computes the four veto gates and eight dimension scores from real QA outputs and skill footprint (`29` files / `~564 KB`, enforced under `<= 80` files and `<= 3 MB` by [`check_repository.py`](scripts/check_repository.py)).
+4. **Stage 4 · `PPT-Skill-Bench v1.2` Scoring ([`bench_score.py`](skills/yuan-ppt/scripts/bench_score.py))**: Computes the four veto gates and eight dimension scores from real QA outputs and skill footprint (enforced under `<= 80` files and `<= 3 MB` by [`check_repository.py`](scripts/check_repository.py)).
 
 ## Explicit Non-Goals
 
@@ -167,9 +168,10 @@ python3 "$SKILL_DIR/scripts/apply_patch.py" --ir ./my-deck/deck-ir.json --patch 
 
 ## Verify Locally & Repository Layout
 
-Run unit tests, repository integrity checks, and the full end-to-end synthetic self-test suite from the repository root:
+Install pytest, then run unit tests, repository integrity checks, and the full end-to-end synthetic self-test suite from the repository root:
 
 ```bash
+python3 -W error -m pytest -q
 python3 -W error -m unittest discover -s tests -v
 python3 -W error scripts/check_repository.py
 python3 -W error skills/yuan-ppt/evals/run_self_test.py
@@ -180,11 +182,11 @@ yuan-ppt/
 ├── docs/images/                  # Live-rendered showcase images (public MIT synthetic demos only)
 ├── scripts/check_repository.py   # Repo integrity, version sync, footprint cap, privacy & XSS gate
 ├── tests/                        # Unit test suite (context decoupling, diagrams, ingest, patch sync)
-└── skills/yuan-ppt/              # Portable skill package (29 files / ~564 KB)
+└── skills/yuan-ppt/              # Portable skill package
     ├── SKILL.md                  # Skill entry and seven hard gates
     ├── assets/                   # deck-ir.schema.json, personas.json (16 personas), icons.json
     ├── references/               # Progressive-disclosure guides for narrative, personas, OOXML, QA
-    ├── scripts/                  # 15 deterministic Python/Node compiler, audit, and scoring scripts
+    ├── scripts/                  # Deterministic Python/Node compiler, audit, and scoring scripts
     └── evals/                    # B1/B2/B6 synthetic cases and run_self_test.py
 ```
 
