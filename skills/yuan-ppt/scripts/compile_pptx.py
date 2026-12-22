@@ -532,7 +532,7 @@ def add_header_and_footer(slide, s: dict[str, Any], meta: dict[str, Any], person
     src_labels = [f"[{ref_id}] {source_map[ref_id].get('title', '')}" for ref_id in (s.get("source_ids") or []) if ref_id in source_map]
     foot_left = "来源：" + "；".join(src_labels[:3]) if src_labels else ("示意数据 · 仅供结构推演" if ev == "illustrative" else "")
     foot_right = str(meta.get("author") or meta.get("date") or "")
-    add_textbox(slide, MARGIN_X, 7.04, 9.4, 0.28, foot_left, 8.8, persona["muted"], font=persona["font_body_pptx"], margin=0)
+    add_textbox(slide, MARGIN_X, 7.04, CONTENT_W - 2.9, 0.28, foot_left, 8.8, persona["muted"], font=persona["font_body_pptx"], margin=0)
     if foot_right:
         add_textbox(slide, SLIDE_W - MARGIN_X - 2.8, 7.04, 2.8, 0.28, foot_right, 8.8, persona["muted"], font=persona["font_body_pptx"], align=PP_ALIGN.RIGHT, margin=0)
 
@@ -700,7 +700,8 @@ def add_native_chart(slide, x: float, y: float, w: float, h: float, chart_spec: 
                 dot.shadow.inherit = False
                 add_textbox(slide, cx_pt - 0.34, cy_pt - 0.24, 0.68, 0.18, f"{val_pt:.1f}%", 8.5, line_col, font=persona["font_body_pptx"], bold=True, align=PP_ALIGN.CENTER, margin=0)
             line_lbl = str(chart_spec.get("line_label") or "YoY %")
-            add_textbox(slide, x + w - 1.35, y_top_band - 0.02, 1.35, 0.20, line_lbl, 8.2, line_col, font=persona["font_body_pptx"], bold=True, align=PP_ALIGN.RIGHT, margin=0)
+            legend_y = cy + 0.02 if cagr_txt else chart_y - 0.22
+            add_textbox(slide, x + w - 1.35, legend_y, 1.35, 0.20, line_lbl, 8.2, line_col, font=persona["font_body_pptx"], bold=True, align=PP_ALIGN.RIGHT, margin=0)
 
         chart_frame = slide.shapes.add_chart(xl_type, Inches(x), Inches(chart_y), Inches(w), Inches(chart_h), cd)
         chart = chart_frame.chart

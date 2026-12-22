@@ -17,6 +17,7 @@ import json
 import re
 import sys
 import zipfile
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -44,7 +45,32 @@ def wcag_contrast(hex1: str, hex2: str) -> float:
     l1 = 0.2126 * _srgb_channel(int(h1[0:2], 16)) + 0.7152 * _srgb_channel(int(h1[2:4], 16)) + 0.0722 * _srgb_channel(int(h1[4:6], 16))
     l2 = 0.2126 * _srgb_channel(int(h2[0:2], 16)) + 0.7152 * _srgb_channel(int(h2[2:4], 16)) + 0.0722 * _srgb_channel(int(h2[4:6], 16))
     hi, lo = max(l1, l2), min(l1, l2)
-    return round((hi + 0.05) / (lo + 0.05), 2)
+    # Apply the threshold to the measured ratio. A rounded 4.50 may fail AA.
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def text_box_geometry(slide, width: int, height: int) -> tuple[int, int, int]:
+    """Check unrotated top-level text frames in EMUs, without inferring glyph sizes."""
+    boxes = []
+    outside = 0
+    for shape in slide.shapes:
+        if not shape.has_text_frame or not shape.text.strip() or shape.rotation:
+            continue
+        x, y, w, h = shape.left, shape.top, shape.width, shape.height
+        if None in (x, y, w, h):
+            continue
+        if x < 0 or y < 0 or x + w > width or y + h > height:
+            outside += 1
+        boxes.append((x, y, x + w, y + h))
+    # Ignore sub-point rounding and incidental edge contact. Text boxes can
+    # include padding, so require at least one point of overlap in both axes.
+    overlaps = 0
+    for a, b in combinations(boxes, 2):
+        dx = min(a[2], b[2]) - max(a[0], b[0])
+        dy = min(a[3], b[3]) - max(a[1], b[1])
+        if min(dx, dy) >= 12700:
+            overlaps += 1
+    return len(boxes), overlaps, outside
 
 
 def audit_pptx(pptx_path: Path, original_path: Path | None = None) -> dict[str, Any]:
@@ -111,7 +137,14 @@ def audit_pptx(pptx_path: Path, original_path: Path | None = None) -> dict[str, 
     placeholder_hits: list[dict[str, Any]] = []
     total_chars = 0
 
+    geometry = {"text_boxes_checked": 0, "total_overlaps": 0, "out_of_bounds": 0}
     for si, slide in enumerate(prs.slides, 1):
+        count, overlaps, outside = text_box_geometry(slide, prs.slide_width, prs.slide_height)
+        geometry["text_boxes_checked"] += count
+        geometry["total_overlaps"] += overlaps
+        geometry["out_of_bounds"] += outside
+        if overlaps or outside:
+            errors.append(f"Slide {si}: {overlaps} overlapping text-box pairs, {outside} out of bounds.")
         s_texts = 0
         s_full_pics = 0
         for sh in slide.shapes:
@@ -166,6 +199,7 @@ def audit_pptx(pptx_path: Path, original_path: Path | None = None) -> dict[str, 
 
     return {
         "ok": len(errors) == 0,
+        "static_geometry": geometry,
         "xml_files_checked": xml_files,
         "slide_count": slide_count,
         "theme_name": theme_name,
@@ -199,7 +233,16 @@ def audit_html(html_path: Path, ir: dict[str, Any] | None = None) -> dict[str, A
 
     m_persona = re.search(r'data-persona="([^"]+)"', raw)
     persona_id = m_persona.group(1) if m_persona else (ir.get("meta", {}).get("persona") if ir else "executive-navy")
-    p = PERSONAS.get(persona_id, PERSONAS["executive-navy"])
+    p = dict(PERSONAS.get(persona_id, PERSONAS["executive-navy"]))
+    # Read the emitted palette. The named persona alone cannot detect edited CSS.
+    root = re.search(r":root\s*\{([^}]*)\}", raw.split("</style>", 1)[0])
+    colors = dict(re.findall(r"--([\w-]+)\s*:\s*(#[0-9a-fA-F]{6})\s*;", root[1] if root else ""))
+    for key in ("ink", "muted", "accent", "bg", "cover_ink", "cover_bg", "cover_accent"):
+        token = key.replace("_", "-")
+        if token not in colors:
+            errors.append(f"Missing or invalid root color --{token}")
+        else:
+            p[key] = colors[token]
 
     wcag = {
         "ink_on_bg": wcag_contrast(p["ink"], p["bg"]),
@@ -208,7 +251,7 @@ def audit_html(html_path: Path, ir: dict[str, Any] | None = None) -> dict[str, A
         "cover_ink_on_cover_bg": wcag_contrast(p["cover_ink"], p["cover_bg"]),
         "cover_accent_on_cover_bg": wcag_contrast(p.get("cover_accent", p["accent"]), p["cover_bg"]),
     }
-    if wcag["ink_on_bg"] < 4.5 or wcag["cover_ink_on_cover_bg"] < 4.5 or wcag["cover_accent_on_cover_bg"] < 4.5:
+    if any(wcag[k] < 4.5 for k in ("ink_on_bg", "muted_on_bg", "cover_ink_on_cover_bg", "cover_accent_on_cover_bg")):
         errors.append(f"WCAG AA contrast failed: {wcag}")
     if wcag["accent_on_bg"] < 3.0:
         errors.append(f"WCAG accent contrast (<3.0) failed: {wcag}")
