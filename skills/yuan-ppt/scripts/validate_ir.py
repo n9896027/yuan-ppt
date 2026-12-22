@@ -42,6 +42,9 @@ from prose_gate import (  # noqa: E402
     scan_prose,
     scan_input_secrets,
     scan_secrets_ir,
+    check_ir_fields,
+    input_path,
+    valid_web_url,
 )
 
 PERSONAS = json.loads((SKILL_ROOT / "assets" / "themes" / "personas.json").read_text(encoding="utf-8"))
@@ -73,9 +76,9 @@ def visual_width(text: str) -> float:
 
 
 def is_public_http_url(url: str) -> tuple[bool, str]:
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    if not valid_web_url(url):
         return False, "non-http(s) scheme or missing hostname"
+    parsed = urllib.parse.urlparse(url)
     host = parsed.hostname.lower()
     if host in ("localhost", "localhost.localdomain") or host.endswith(".local"):
         return False, "loopback/local hostname blocked"
@@ -125,8 +128,13 @@ def validate_ir(ir: dict[str, Any], base_dir: Path, check_urls: bool = False, dr
     def add(bucket: list[dict[str, Any]], slide_id: str, rule: str, msg: str, fix: str) -> None:
         bucket.append({"slide_id": slide_id, "rule": rule, "message": msg, "fix": fix})
 
-    if scan_secrets_ir(ir):
+    if scan_secrets_ir([ir, draft_ir]):
         return {"ok": False, "reason": "credential_detected", "p0": [{"rule": "credential_detected"}]}
+
+    try:
+        check_ir_fields([ir, draft_ir])
+    except ValueError as exc:
+        return {"ok": False, "reason": str(exc), "p0": [{"rule": str(exc)}]}
 
     if ir.get("schema_version") != "1.0":
         add(p0, "<deck>", "schema_version", f"Unsupported schema_version: {ir.get('schema_version')}", "Set schema_version to '1.0'.")
@@ -388,8 +396,14 @@ def main() -> None:
     parser.add_argument("--out", type=Path, help="Write JSON report to file")
     args = parser.parse_args()
 
+    try:
+        input_path(args.ir)
+        if args.draft_ir:
+            input_path(args.draft_ir)
+    except ValueError:
+        parser.error("sensitive input filename")
     raw = args.ir.read_text(encoding="utf-8")
-    sec = scan_input_secrets(raw, args.ir.name, is_json=True)
+    sec = scan_input_secrets(raw, "IR", is_json=True)
     if sec:
         err = {"ok": False, "reason": "credential_detected", "hits": sec}
         if args.out:
@@ -402,7 +416,7 @@ def main() -> None:
     draft_ir = None
     if args.draft_ir:
         draw = args.draft_ir.read_text(encoding="utf-8")
-        dsec = scan_input_secrets(draw, args.draft_ir.name, is_json=True)
+        dsec = scan_input_secrets(draw, "draft IR", is_json=True)
         if dsec:
             print(json.dumps({"ok": False, "reason": "credential_detected", "hits": dsec}, ensure_ascii=False, indent=2), file=sys.stderr)
             sys.exit(2)

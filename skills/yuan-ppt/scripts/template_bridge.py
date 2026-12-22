@@ -19,18 +19,18 @@ from typing import Any
 
 from lxml import etree
 
-from deck_security import asset_path, checked_package, parse_package_xml
+from deck_security import asset_path, checked_template, parse_package_xml
 from pptx import Presentation
 from pptx.util import Inches, Pt
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
-from prose_gate import require_clean_ir
-from compile_pptx import PERSONAS, add_native_chart, add_native_table, place_protected_image  # noqa: E402
+from prose_gate import input_path, require_clean_ir
+from compile_pptx import PERSONAS, save_presentation, add_native_chart, add_native_table, place_protected_image  # noqa: E402
 
 
 def inspect_template(template_path: Path) -> dict[str, Any]:
-    with checked_package(template_path) as source:
+    with checked_template(template_path) as source:
         prs = Presentation(source)
         with zipfile.ZipFile(source) as archive:
             theme = archive.read("ppt/theme/theme1.xml") if "ppt/theme/theme1.xml" in archive.namelist() else None
@@ -124,7 +124,7 @@ def fill_template(template_path: Path, ir: dict[str, Any], out_path: Path, base_
     require_clean_ir(ir)
     if out_path.resolve() == template_path.resolve() or (out_path.exists() and out_path.samefile(template_path)):
         raise ValueError("template output must differ from the source")
-    with checked_package(template_path) as source:
+    with checked_template(template_path) as source:
         prs = Presentation(source)
     removed_sample_slides = 0 if keep_existing else _delete_existing_slides(prs)
 
@@ -212,8 +212,7 @@ def fill_template(template_path: Path, ir: dict[str, Any], out_path: Path, base_
             note_lines = ([f"[目的] {sn['purpose']}"] if sn.get("purpose") else []) + [f"- {tp}" for tp in sn.get("talk_points") or []]
             slide.notes_slide.notes_text_frame.text = "\n".join(note_lines)
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    prs.save(str(out_path))
+    save_presentation(prs, out_path)
     return {
         "ok": True,
         "template": str(template_path),
@@ -247,7 +246,7 @@ def main() -> None:
             args.out.write_text(s + "\n", encoding="utf-8")
         print(s)
     elif args.cmd == "fill":
-        ir = json.loads(args.ir.read_text(encoding="utf-8"))
+        ir = json.loads(input_path(args.ir).read_text(encoding="utf-8"))
         rep = fill_template(args.template, ir, args.out, args.ir.resolve().parent, keep_existing=args.keep_existing)
         print(json.dumps(rep, ensure_ascii=False, indent=2))
 

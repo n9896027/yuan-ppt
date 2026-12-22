@@ -32,7 +32,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_ROOT = SCRIPT_DIR.parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from prose_gate import require_clean_ir
+from prose_gate import input_path, require_clean_ir
 from chart_engine import render_chart_svg  # noqa: E402
 from curation_layouts import (  # noqa: E402
     curation_css,
@@ -2186,7 +2186,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
-    ir = json.loads(args.ir.read_text(encoding="utf-8"))
+    ir = json.loads(input_path(args.ir).read_text(encoding="utf-8"))
     rep = compile_html(ir, args.out, args.ir.resolve().parent)
     print(json.dumps(rep, ensure_ascii=False, indent=2))
 

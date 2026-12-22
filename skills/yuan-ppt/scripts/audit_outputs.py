@@ -23,7 +23,7 @@ from typing import Any
 from lxml import etree
 from pptx import Presentation
 
-from deck_security import checked_package, parse_package_xml
+from deck_security import checked_package, checked_template, parse_package_xml
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_ROOT = SCRIPT_DIR.parent
@@ -156,7 +156,7 @@ def audit_pptx(pptx_path: Path, original_path: Path | None = None) -> dict[str, 
 
     template_preserved = None
     if original_path and original_path.is_file():
-        with checked_package(original_path) as source:
+        with checked_template(original_path) as source:
             orig = Presentation(source)
         orig_layouts = {l.name for l in orig.slide_layouts}
         new_layouts = {l.name for l in prs.slide_layouts}

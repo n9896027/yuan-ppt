@@ -17,6 +17,8 @@ from typing import Any
 
 from PIL import Image, ImageDraw
 
+from deck_security import checked_package
+
 
 def stitch_contact_sheet(png_files: list[Path], out_path: Path, title_prefix: str = "Slide", cols: int = 3, thumb_w: int = 640) -> dict[str, Any]:
     if not png_files:
@@ -89,6 +91,10 @@ def verify_pptx_visual(pptx_path: Path, out_dir: Path) -> dict[str, Any]:
         lo_profile = Path(lo_tmp) / "profile"
         lo_out = Path(lo_tmp) / "out"
         lo_out.mkdir(parents=True, exist_ok=True)
+        # Render the exact validated bytes in the isolated office profile.
+        snapshot = Path(lo_tmp) / "input.pptx"
+        with checked_package(pptx_path) as source, snapshot.open("wb") as target:
+            shutil.copyfileobj(source, target)
         cmd = [
             soffice,
             f"-env:UserInstallation=file://{lo_profile.as_posix()}",
@@ -97,7 +103,7 @@ def verify_pptx_visual(pptx_path: Path, out_dir: Path) -> dict[str, Any]:
             "pdf",
             "--outdir",
             str(lo_out),
-            str(pptx_path),
+            str(snapshot),
         ]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
         if res.returncode != 0:

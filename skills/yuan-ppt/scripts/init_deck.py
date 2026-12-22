@@ -15,13 +15,14 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from prose_gate import require_clean_ir, scan_secrets_text
+from prose_gate import input_path, require_clean_ir, scan_secrets_text
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_ROOT = SCRIPT_DIR.parent
 PERSONAS = json.loads((SKILL_ROOT / "assets" / "themes" / "personas.json").read_text(encoding="utf-8"))
 
 
 def starter_ir(title: str, persona: str = "executive-navy", density: str = "reading-first", audience: str = "决策层") -> dict[str, Any]:
+    require_clean_ir([title, audience])
     return {
         "schema_version": "1.0",
         "meta": {
@@ -105,7 +106,7 @@ def starter_ir(title: str, persona: str = "executive-navy", density: str = "read
 
 
 def parse_markdown_to_ir(md_path: Path, persona: str, density: str, csv_path: Path | None = None) -> dict[str, Any]:
-    markdown = md_path.read_text(encoding="utf-8")
+    markdown = input_path(md_path).read_text(encoding="utf-8")
     if scan_secrets_text(markdown, "Markdown"):
         raise ValueError("credential detected in Markdown")
     lines = markdown.splitlines()
@@ -158,7 +159,7 @@ def parse_markdown_to_ir(md_path: Path, persona: str, density: str, csv_path: Pa
         })
 
     if csv_path and csv_path.is_file():
-        with csv_path.open(encoding="utf-8", newline="") as fp:
+        with input_path(csv_path).open(encoding="utf-8", newline="") as fp:
             rows = list(csv.reader(fp))
         require_clean_ir(rows)
         if len(rows) >= 2:
@@ -279,7 +280,7 @@ def main() -> None:
         args.out.write_text(json.dumps(ir, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(json.dumps({"ok": True, "ir": str(args.out), "slides": len(ir["slides"])}, ensure_ascii=False))
     elif args.cmd == "audition":
-        ir = json.loads(args.ir.read_text(encoding="utf-8"))
+        ir = json.loads(input_path(args.ir).read_text(encoding="utf-8"))
         pids = [p.strip() for p in args.personas.split(",") if p.strip() in PERSONAS]
         if len(pids) < 3:
             pids = ["executive-navy", "swiss-editorial", "technical-sublime"]

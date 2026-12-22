@@ -22,6 +22,7 @@ from typing import Any
 from pptx import Presentation
 
 from deck_security import asset_path, checked_package
+from prose_gate import require_clean_ir
 
 ASCII_HEAD_RE = re.compile(r"^[A-Za-z][A-Za-z0-9\s.&/-]{1,28}$")
 FOLIO_RE = re.compile(r"^\d{1,2}\s*/\s*\d{1,2}$")
@@ -40,9 +41,12 @@ def classify_picture(x: float, y: float, w: float, h: float, slide_w: float, sli
 
 
 def ingest_pptx(pptx_path: Path, out_dir: Path, persona: str = "champagne-plum") -> dict[str, Any]:
+    require_clean_ir([pptx_path.name, persona])
     with checked_package(pptx_path) as source:
         prs = Presentation(source)
 
+    if out_dir.is_symlink() or (out_dir.exists() and any(out_dir.iterdir())):
+        raise FileExistsError("use an empty ingest output directory")
     out_dir.mkdir(parents=True, exist_ok=True)
     assets_dir = asset_path(out_dir, "assets")
     assets_dir.mkdir(parents=True, exist_ok=True)
@@ -107,8 +111,6 @@ def ingest_pptx(pptx_path: Path, out_dir: Path, persona: str = "champagne-plum")
         body_texts: list[str] = []
         for tb in t_blocks:
             t_str = tb["text"].strip()
-            if t_str == "EVO":
-                continue
             if not disp_en and tb["max_pt"] >= 36 and ASCII_HEAD_RE.match(t_str):
                 disp_en = t_str
             elif title_cand == f"Slide {idx}" and tb["max_pt"] >= 18:
@@ -215,7 +217,7 @@ def main() -> None:
     parser.add_argument("--persona", default="champagne-plum")
     args = parser.parse_args()
 
-    res = ingest_pptx(args.pptx.resolve(), args.out_dir.resolve(), persona=args.persona)
+    res = ingest_pptx(args.pptx, args.out_dir, persona=args.persona)
     print(json.dumps(res, ensure_ascii=False, indent=2))
 
 

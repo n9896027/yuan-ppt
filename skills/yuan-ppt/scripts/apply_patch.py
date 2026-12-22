@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from prose_gate import require_clean_ir
+from prose_gate import input_path, require_clean_ir
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_ROOT = SCRIPT_DIR.parent
@@ -121,8 +121,8 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
-    ir = json.loads(args.ir.read_text(encoding="utf-8"))
-    patch = json.loads(args.patch.read_text(encoding="utf-8"))
+    ir = json.loads(input_path(args.ir).read_text(encoding="utf-8"))
+    patch = json.loads(input_path(args.patch).read_text(encoding="utf-8"))
     updated, summary = apply_patch(ir, patch)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)

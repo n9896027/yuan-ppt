@@ -25,8 +25,8 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from deck_security import asset_path
-from prose_gate import require_clean_ir
+from deck_security import asset_path, parse_package_xml
+from prose_gate import input_path, require_clean_ir
 
 THRESHOLD_RE = re.compile(
     r"(?:(<=?|>=?|低于|突破|高于|超过|超|跌破)\s*([\d,]+(?:\.\d+)?)\s*(元/[A-Za-z]+|pct|%|天|个月|小时|万|亿))"
@@ -605,8 +605,11 @@ class LiteralChartWorkbook:
         stream = BytesIO()
         with Workbook(stream, {"in_memory": True, "strings_to_formulas": False, "strings_to_urls": False}) as workbook:
             workbook.set_properties({"created": datetime(2000, 1, 1)})
-            self._workbook_writer._populate_worksheet(workbook, workbook.add_worksheet())
-        return stream.getvalue()
+            sheet = workbook.add_worksheet()
+            # Bypass all string inference, including array formula syntax.
+            sheet.add_write_handler(str, type(sheet).write_string)
+            self._workbook_writer._populate_worksheet(workbook, sheet)
+        return stable_archive(stream)
 
 
 class LiteralCategoryChartData(LiteralChartWorkbook, CategoryChartData):
@@ -637,8 +640,9 @@ def add_native_chart(slide, x: float, y: float, w: float, h: float, chart_spec: 
         cats = [str(c) for c in (chart_spec.get("categories") or chart_spec.get("labels") or [])]
         cd = LiteralCategoryChartData()
         cd.categories = cats
-        if chart_spec.get("bars"):
-            cd.add_series(str(chart_spec.get("bar_label") or "主指标"), [float(v) for v in chart_spec["bars"]])
+        bars = chart_spec.get("bars") or chart_spec.get("bar_values")
+        if bars:
+            cd.add_series(str(chart_spec.get("bar_label") or "主指标"), [float(v) for v in bars])
         elif chart_spec.get("series"):
             for s_item in chart_spec["series"][:4]:
                 cd.add_series(str(s_item.get("name", "Series")), [float(v) for v in s_item.get("values", [])])
@@ -758,6 +762,10 @@ def add_native_chart(slide, x: float, y: float, w: float, h: float, chart_spec: 
 
     if ctype in ("tornado", "diverging_bar"):
         items = chart_spec.get("items") or []
+        if not items and chart_spec.get("drivers"):
+            base = float(chart_spec.get("base_value", 0))
+            items = [{"label": d["label"], "low": float(d["low_outcome"]) - base,
+                      "high": float(d["high_outcome"]) - base} for d in chart_spec["drivers"]]
         cd = LiteralCategoryChartData()
         cd.categories = [str(it.get("label", "")) for it in items]
         if any("low" in it and "high" in it for it in items):
@@ -1435,8 +1443,7 @@ def _render_annotation_stack(slide, bullets: list[dict[str, Any]], x: float, y: 
             add_rule(slide, x, cy + ch - 0.04, w, 0.6, persona["border"])
 
 
-def inject_theme_xml(pptx_path: Path, persona: dict[str, Any]) -> None:
-    buf = BytesIO()
+def _theme_xml(data: bytes, persona: dict[str, Any]) -> bytes:
     a_ns = "http://schemas.openxmlformats.org/drawingml/2006/main"
     color_map = {
         "dk1": hex6(persona["ink"]),
@@ -1453,34 +1460,53 @@ def inject_theme_xml(pptx_path: Path, persona: dict[str, Any]) -> None:
         "folHlink": hex6(persona["accent2"]),
     }
 
-    with zipfile.ZipFile(pptx_path, "r") as zin, zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zout:
-        for item in zin.infolist():
-            data = zin.read(item.filename)
-            if item.filename == "ppt/theme/theme1.xml":
-                root = etree.fromstring(data)
-                clr_scheme = root.find(f".//{{{a_ns}}}clrScheme")
-                if clr_scheme is not None:
-                    clr_scheme.set("name", persona["name"][:40])
-                    for tag, val in color_map.items():
-                        node = clr_scheme.find(f"{{{a_ns}}}{tag}")
-                        if node is not None:
-                            for ch in list(node):
-                                node.remove(ch)
-                            srgb = etree.SubElement(node, f"{{{a_ns}}}srgbClr")
-                            srgb.set("val", val)
-                font_scheme = root.find(f".//{{{a_ns}}}fontScheme")
-                if font_scheme is not None:
-                    font_scheme.set("name", persona["name"][:40])
-                    maj = font_scheme.find(f"{{{a_ns}}}majorFont/{{{a_ns}}}latin")
-                    mn = font_scheme.find(f"{{{a_ns}}}minorFont/{{{a_ns}}}latin")
-                    if maj is not None:
-                        maj.set("typeface", persona["font_head_pptx"])
-                    if mn is not None:
-                        mn.set("typeface", persona["font_body_pptx"])
-                data = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
-            item.date_time = (1980, 1, 1, 0, 0, 0)
-            zout.writestr(item, data)
-    pptx_path.write_bytes(buf.getvalue())
+    root = parse_package_xml(data)
+    clr_scheme = root.find(f".//{{{a_ns}}}clrScheme")
+    if clr_scheme is not None:
+        clr_scheme.set("name", persona["name"][:40])
+        for tag, val in color_map.items():
+            node = clr_scheme.find(f"{{{a_ns}}}{tag}")
+            if node is not None:
+                for ch in list(node):
+                    node.remove(ch)
+                srgb = etree.SubElement(node, f"{{{a_ns}}}srgbClr")
+                srgb.set("val", val)
+    font_scheme = root.find(f".//{{{a_ns}}}fontScheme")
+    if font_scheme is not None:
+        font_scheme.set("name", persona["name"][:40])
+        maj = font_scheme.find(f"{{{a_ns}}}majorFont/{{{a_ns}}}latin")
+        mn = font_scheme.find(f"{{{a_ns}}}minorFont/{{{a_ns}}}latin")
+        if maj is not None:
+            maj.set("typeface", persona["font_head_pptx"])
+        if mn is not None:
+            mn.set("typeface", persona["font_body_pptx"])
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+
+def stable_archive(source, persona=None) -> bytes:
+    """Canonical order and metadata, preserving all unrelated parts byte-for-byte."""
+    buf = BytesIO()
+    with zipfile.ZipFile(source) as zin, zipfile.ZipFile(buf, "w") as zout:
+        for name in sorted(zin.namelist()):
+            data = zin.read(name)
+            if persona and name == "ppt/theme/theme1.xml":
+                data = _theme_xml(data, persona)
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            zout.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED)
+    return buf.getvalue()
+
+
+def inject_theme_xml(pptx_path: Path, persona: dict[str, Any]) -> None:
+    pptx_path.write_bytes(stable_archive(pptx_path, persona))
+
+
+def save_presentation(prs, out_path: Path, persona=None) -> None:
+    stream = BytesIO()
+    prs.save(stream)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(stable_archive(stream, persona))
 
 
 def compile_pptx(ir: dict[str, Any], out_path: Path, base_dir: Path) -> dict[str, Any]:
@@ -1526,9 +1552,7 @@ def compile_pptx(ir: dict[str, Any], out_path: Path, base_dir: Path) -> dict[str
             slide.notes_slide.notes_text_frame.text = "\n".join(note_lines)
             notes_count += 1
 
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    prs.save(str(out_path))
-    inject_theme_xml(out_path, persona)
+    save_presentation(prs, out_path, persona)
     return {
         "ok": True,
         "output": str(out_path),
@@ -1546,7 +1570,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
-    ir = json.loads(args.ir.read_text(encoding="utf-8"))
+    ir = json.loads(input_path(args.ir).read_text(encoding="utf-8"))
     report = compile_pptx(ir, args.out, args.ir.resolve().parent)
     print(json.dumps(report, ensure_ascii=False, indent=2))
 

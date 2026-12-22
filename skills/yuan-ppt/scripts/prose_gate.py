@@ -9,6 +9,7 @@ import argparse
 import json
 import re
 import unicodedata
+from urllib.parse import urlsplit
 import sys
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,18 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("aws_access_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
     ("slack_token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{16,}\b")),
     ("anthropic_key", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}\b")),
-    ("generic_secret_assign", re.compile(r"(?i)\b(?:api_key|secret_key|access_token|private_key)\s*[:=]\s*['\"][A-Za-z0-9/+=_-]{20,}['\"]")),
+    ("bearer", re.compile(r"(?i)\bbearer\s+[a-z0-9._~+/-]{12,}=*")),
+    ("google_api_key", re.compile(r"\bAIza[A-Za-z0-9_-]{35}")),
+    ("stripe_key", re.compile(r"\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}")),
+    ("gitlab_token", re.compile(r"\bglpat-[\w-]{16,}")),
+    ("jwt", re.compile(r"\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}")),
+    ("env_file", re.compile(r"(?i)(?<![\w.])\.env(?:\.[\w-]+)*(?![\w.-])")),
+    ("private_path", re.compile(r"(?i)(?:/(?:users|home)/|[a-z]:[\\/]users[\\/])[^\\/\s]+|~[/\\]\.(?:ssh|aws|config)\b")),
+    ("generic_secret_assign", re.compile(
+        r"(?i)(?<![a-z0-9])(?:api[_ -]?key|secret[_ -]?key|(?:access|refresh|auth|id)?[_ -]?token|"
+        r"private[_ -]?key|client[_ -]?secret|password|secret[_ -]?access[_ -]?key)"
+        r"""['"]?\s*[:=]\s*['"]?[a-z0-9./+=_~-]{8,}"""
+    )),
 ]
 
 # Tier A: High-confidence AI template / slogan clichés (P1/P0)
@@ -58,14 +70,16 @@ CODE_TOKEN_RE = re.compile(r"`([^`]+)`")
 
 def scan_secrets_text(text: str, source_label: str = "<input>") -> list[dict[str, Any]]:
     hits: list[dict[str, Any]] = []
-    for lineno, line in enumerate(text.splitlines(), 1):
+    for lineno, line in enumerate(unicodedata.normalize("NFKC", text).splitlines(), 1):
         for name, pat in SECRET_PATTERNS:
             if pat.search(line):
                 hits.append({"source": source_label, "line": lineno, "rule": name})
     return hits
 
 
-SENSITIVE_FIELDS = {"apikey", "secretkey", "accesstoken", "privatekey", "clientsecret", "password"}
+SENSITIVE_FIELDS = {"apikey", "secretkey", "accesstoken", "privatekey", "clientsecret", "password",
+                    "token", "refreshtoken", "authtoken", "idtoken", "authorization",
+                    "awssecretaccesskey", "awsaccesskeyid"}
 
 
 def scan_secrets_ir(value: Any) -> list[dict[str, Any]]:
@@ -76,20 +90,59 @@ def scan_secrets_ir(value: Any) -> list[dict[str, Any]]:
         if isinstance(node, dict):
             for key, field_value in node.items():
                 hits.extend(scan_secrets_text(key, "JSON key"))
-                field = re.sub(r"[^a-z0-9]", "", key.casefold())
+                field = re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKC", key).casefold())
                 if field in SENSITIVE_FIELDS and field_value:
                     hits.append({"source": "JSON data", "rule": "sensitive_field"})
                 pending.append(field_value)
         elif isinstance(node, list):
             pending.extend(node)
         elif isinstance(node, str):
-            hits.extend(scan_secrets_text(unicodedata.normalize("NFKC", node), "JSON string"))
+            hits.extend(scan_secrets_text(node, "JSON string"))
     return hits
+
+
+INVALID_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+
+
+def valid_web_url(url: str) -> bool:
+    """Offline syntax check. DNS and liveness are separate, opt-in checks."""
+    if not isinstance(url, str) or re.search(r"[\s\\\x00-\x1f\x7f]", url):
+        return False
+    try:
+        parsed = urlsplit(url)
+        return (parsed.scheme in {"http", "https"} and bool(parsed.hostname)
+                and parsed.username is None and parsed.port != 0)
+    except ValueError:
+        return False
+
+
+def check_ir_fields(value: Any) -> None:
+    """Reject invalid text before either renderer can emit a partial document."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            check_ir_fields(key)
+            if key.casefold() in {"url", "href", "hyperlink", "link"} and item not in ("", None):
+                if not valid_web_url(item):
+                    raise ValueError("unsafe_link")
+            check_ir_fields(item)
+    elif isinstance(value, list):
+        for item in value:
+            check_ir_fields(item)
+    elif isinstance(value, str) and INVALID_XML.search(value):
+        raise ValueError("invalid_xml_character")
+
+
+def input_path(path: Path) -> Path:
+    for name in (path.name, path.resolve().name):
+        if re.fullmatch(r"(?i)\.env(?:\..*)?|.*\.(?:pem|p12|pfx|key)|id_(?:rsa|ed25519|ecdsa)", name):
+            raise ValueError("sensitive input filename")
+    return path
 
 
 def require_clean_ir(ir: Any) -> None:
     if scan_secrets_ir(ir):
         raise ValueError("credential detected in IR")
+    check_ir_fields(ir)
 
 
 def scan_input_secrets(raw: str, source: str, *, is_json: bool) -> list[dict[str, Any]]:
@@ -205,9 +258,14 @@ def main() -> None:
     pd.add_argument("--strict", action="store_true")
 
     args = p.parse_args()
+    try:
+        for path in ([args.path] if args.cmd == "scan" else [args.before, args.after]):
+            input_path(path)
+    except ValueError:
+        p.error("sensitive input filename")
     if args.cmd == "scan":
         raw = args.path.read_text(encoding="utf-8")
-        sec = scan_input_secrets(raw, args.path.name, is_json=args.path.suffix.lower() == ".json")
+        sec = scan_input_secrets(raw, "input", is_json=args.path.suffix.lower() == ".json")
         if sec:
             print(json.dumps({"ok": False, "reason": "credential_detected", "hits": sec}, ensure_ascii=False, indent=2))
             sys.exit(2)
@@ -221,7 +279,7 @@ def main() -> None:
         raw_b = args.before.read_text(encoding="utf-8")
         raw_a = args.after.read_text(encoding="utf-8")
         for lbl, content in ((args.before.name, raw_b), (args.after.name, raw_a)):
-            sec = scan_input_secrets(content, lbl, is_json=Path(lbl).suffix.lower() == ".json")
+            sec = scan_input_secrets(content, "input", is_json=Path(lbl).suffix.lower() == ".json")
             if sec:
                 print(json.dumps({"ok": False, "reason": "credential_detected", "hits": sec}, ensure_ascii=False, indent=2))
                 sys.exit(2)
