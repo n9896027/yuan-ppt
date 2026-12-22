@@ -734,7 +734,14 @@ def add_native_chart(slide, x: float, y: float, w: float, h: float, chart_spec: 
         segs = chart_spec.get("segments") or []
         cd = LiteralCategoryChartData()
         cd.categories = [str(it.get("label") or it.get("name") or "") for it in items]
-        if segs:
+        if chart_spec.get("bars") and not items:
+            bars = chart_spec["bars"]
+            cd.categories = [str(bar["label"]) for bar in bars]
+            names = dict.fromkeys(str(seg["name"]) for bar in bars for seg in bar["segments"])
+            for name in names:
+                cd.add_series(name, [sum(float(seg["value"]) for seg in bar["segments"]
+                                         if str(seg["name"]) == name) for bar in bars])
+        elif segs:
             for seg in segs:
                 k = seg["key"]
                 cd.add_series(str(seg.get("label", k)), [float(it.get(k, 0)) for it in items])
@@ -853,8 +860,35 @@ def add_native_chart(slide, x: float, y: float, w: float, h: float, chart_spec: 
         add_native_table(slide, x, cy, w, ch, headers, rows, persona)
         return
 
+    # Preserve source values in an editable table for SVG-only plot types.
     rows = []
-    if chart_spec.get("items"):
+    if ctype == "marimekko" and chart_spec.get("columns"):
+        headers = ["类别", "规模", "分组", "占比"]
+        rows = [[c["label"], c["size"], seg["name"], seg["share"]]
+                for c in chart_spec["columns"] for seg in c["segments"]]
+    elif ctype == "sankey" and chart_spec.get("stages"):
+        names = {node["id"]: node["label"] for stage in chart_spec["stages"] for node in stage}
+        headers = ["源节点", "去向节点", "流量"]
+        rows = [[names[link["source"]], names[link["target"]], link["value"]]
+                for link in chart_spec["links"]]
+    elif ctype == "football_field" and chart_spec.get("methods"):
+        headers = ["方法", "下限", "中值", "上限"]
+        rows = [[m["label"], m["low"], m.get("mid", ""), m["high"]] for m in chart_spec["methods"]]
+    elif ctype == "slopegraph" and chart_spec.get("series"):
+        headers = ["项目", chart_spec["left_period"], chart_spec["right_period"]]
+        rows = [[s["name"], s["start"], s["end"]] for s in chart_spec["series"]]
+    elif ctype == "small_multiples" and chart_spec.get("panels"):
+        headers = ["项目", *chart_spec["categories"]]
+        rows = [[panel["name"], *panel["values"]] for panel in chart_spec["panels"]]
+    elif ctype == "odi_opportunity" and chart_spec.get("outcomes"):
+        headers = ["目标", "重要度", "满意度", "机会分"]
+        rows = [[o["outcome"], o["importance"], o["satisfaction"], o.get("opportunity_score", "")]
+                for o in chart_spec["outcomes"]]
+    elif ctype == "kpi_strip" and chart_spec.get("kpis"):
+        headers = ["指标", "数值", "变化", "趋势"]
+        rows = [[k["label"], k["value"], k.get("delta", ""), " → ".join(map(str, k.get("sparkline", [])))]
+                for k in chart_spec["kpis"]]
+    elif chart_spec.get("items"):
         headers = ["项目", "主数值", "辅助说明"]
         for it in chart_spec["items"][:6]:
             rows.append([it.get("label") or it.get("name") or "", it.get("value") or it.get("high") or it.get("importance") or "", it.get("note") or it.get("satisfaction") or ""])

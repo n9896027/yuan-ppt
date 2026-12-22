@@ -9,7 +9,8 @@ Enforces FT Visual Vocabulary / Economist / McKinsey 4-Layer Chart Grammar:
   3. De-cluttered vector canvas with direct data labels (no redundant box legends)
   4. Source & confidence methodology footnote
 
-Supports all 12 chart types:
+Supports 14 chart types (including diverging_bar as a tornado alias):
+  - stacked_100_bar   (stacked share and cost breakdown)
   - combo_bar_line    (bars + secondary growth line + automatic CAGR arch badge)
   - waterfall         (opening/closing pillars + +/- variance bridge + dashed connectors)
   - marimekko         (2D variable-width market/profit-pool structure chart)
@@ -31,6 +32,8 @@ import json
 import math
 from pathlib import Path
 from typing import Any
+
+from prose_gate import input_path, require_clean_ir
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
 RAW_PERSONAS = json.loads((SKILL_ROOT / "assets" / "themes" / "personas.json").read_text(encoding="utf-8"))
@@ -173,8 +176,35 @@ def mix_hex(c1: str, c2: str, t: float) -> str:
 
 
 def rel_luminance(h: str) -> float:
-    r, g, b = [v / 255.0 for v in hex_to_rgb(h)]
+    channels = [x / 255 for x in hex_to_rgb(h)]
+    r, g, b = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in channels]
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def label_color(bg: str, preferred: str) -> str:
+    light, dark = sorted([rel_luminance(bg), rel_luminance(preferred)], reverse=True)
+    if (light + 0.05) / (dark + 0.05) >= 4.5:
+        return preferred
+    return "#000000" if rel_luminance(bg) >= 0.179 else "#FFFFFF"
+
+
+def short_label(value: Any, units: float) -> str:
+    """Keep the original label in an accessible SVG tooltip when space is tight."""
+    text = str(value)
+    if text_units(text) <= units:
+        return esc(text)
+    used = 1.0
+    for i, char in enumerate(text):
+        used += text_units(char)
+        if used > units:
+            return f"<title>{esc(text)}</title>{esc(text[:i])}…"
+    return esc(text)
+
+
+def padded_range(values: list[float]) -> tuple[float, float]:
+    lo, hi = min(values), max(values)
+    pad = (hi - lo or abs(lo) or 1.0) * 0.18
+    return lo - pad, hi + pad
 
 
 def chart_shell(spec: dict[str, Any], theme: dict[str, Any], inner_svg: str, width: int = 760, canvas_h: int = 320) -> str:
@@ -234,8 +264,22 @@ def chart_shell(spec: dict[str, Any], theme: dict[str, Any], inner_svg: str, wid
     return "".join(parts)
 
 
+def number(value: Any) -> float:
+    try:
+        result = float(value)
+    except (OverflowError, TypeError, ValueError):
+        raise ValueError("invalid chart number") from None
+    if not math.isfinite(result) or abs(result) > 1e300:
+        raise ValueError("chart number outside finite rendering range")
+    return result
+
+
 def fmt_num(v: float, decimals: int = 1, suffix: str = "") -> str:
     suffix = esc(suffix)
+    if not 0 <= decimals <= 12:
+        raise ValueError("chart decimals must be between 0 and 12")
+    if abs(v) >= 1e8 or 0 < abs(v) < 1e-5:
+        return f"{v:.3g}{suffix}"
     if abs(v - round(v)) < 1e-6 and decimals == 0:
         return f"{int(round(v)):,}{suffix}"
     s = f"{v:,.{decimals}f}".rstrip("0").rstrip(".") if decimals > 0 else f"{int(round(v)):,}"
@@ -247,7 +291,7 @@ def nice_step(raw_step: float) -> float:
     if raw_step <= 0:
         return 1.0
     exp = math.floor(math.log10(raw_step))
-    base = 10.0 ** exp
+    base = 10.0 ** max(exp, -307)
     frac = raw_step / base
     for cand in (1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 7.5, 10.0):
         if frac <= cand + 1e-9:
@@ -257,7 +301,8 @@ def nice_step(raw_step: float) -> float:
 
 def nice_axis_ticks(v_min: float, v_max: float, target_intervals: int = 4) -> tuple[float, float, list[float]]:
     """Compute human-friendly round axis bounds and tick marks covering [v_min, v_max]."""
-    if v_max <= v_min:
+    v_min, v_max = min(v_min, 0.0), max(v_max, 0.0)
+    if v_max - v_min < 1e-300:
         v_max = v_min + 1.0
     step = nice_step((v_max - v_min) / max(1, target_intervals))
     n_min = math.floor(v_min / step + 1e-9) * step if v_min < 0 else 0.0
@@ -276,8 +321,10 @@ def render_combo_bar_line(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     frameless = bool(spec.get("frameless", False))
     w, h = 720, (362 if frameless else 316)
     cats = spec["categories"]
-    bars = [float(x) for x in spec["bar_values"]]
-    line_vals = [float(x) if x is not None else None for x in spec.get("line_values", [])]
+    bars = [number(x) for x in spec["bar_values"]]
+    line_vals = [number(x) if x is not None else None for x in spec.get("line_values", [])]
+    if not cats or len(cats) != len(bars) or (line_vals and len(line_vals) != len(cats)):
+        raise ValueError("combo chart requires aligned, nonempty categories and values")
     highlight_from = int(spec.get("highlight_from_index", len(cats) - 2))
     highlight_only = spec.get("highlight_bar_index")
     highlight_tag = str(spec.get("highlight_label") or "")
@@ -288,29 +335,33 @@ def render_combo_bar_line(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     has_cagr = bool(spec.get("cagr_badge"))
     line_lbl_txt = str(spec.get("line_label", ""))
     extra_r = int(text_units(line_lbl_txt) * 10.2 + 22) if line_lbl_txt else 28
-    pad_l = 52
-    pad_r = max(56, extra_r) if has_line else 24
+    pad_l = 68 if any(abs(v) >= 1e8 for v in bars) else 52
+    pad_r = min(200, max(56, extra_r)) if has_line else 24
     pad_t = 54 if (has_line and has_cagr) else (44 if (has_line or has_cagr) else 28)
     pad_b = 36
     pw, ph = w - pad_l - pad_r, h - pad_t - pad_b
 
-    # Reserve upper band for growth line + CAGR arch without squashing bars, plus right-axis % ticks!
-    raw_max_b = max(max(bars), 0.0) * (1.38 if has_line else 1.15) or 1.0
-    _, max_b, y_ticks = nice_axis_ticks(0.0, raw_max_b, target_intervals=4)
-    tick_dec = 1 if (len(y_ticks) >= 2 and abs((y_ticks[1] - y_ticks[0]) - round(y_ticks[1] - y_ticks[0])) > 1e-4) else 0
+    # Reserve a distinct upper band for the directly labelled line.
+    if has_line:
+        pad_t += 64
+        ph -= 64
+    bounds = [0.0, *bars]
+    threshold = spec.get("threshold_line")
+    if isinstance(threshold, dict) and threshold.get("value") is not None:
+        bounds.append(number(threshold["value"]))
+    lo, hi = min(bounds), max(bounds)
+    min_b, max_b, y_ticks = nice_axis_ticks(lo * 1.15, hi * 1.15)
 
-    valid_vals_only = [v for v in line_vals if v is not None]
-    r_max = math.ceil((max(valid_vals_only) * 1.15 if valid_vals_only else 60.0) / 15.0) * 15.0
+    def bar_y(v: float) -> float:
+        return pad_t + ph * (max_b - v) / (max_b - min_b)
+
+    tick_dec = 2 if len(y_ticks) > 1 and not (y_ticks[1] - y_ticks[0]).is_integer() else 0
 
     elems: list[str] = []
     for ti, gv in enumerate(y_ticks):
-        gy = pad_t + ph - (gv / max_b) * ph
+        gy = bar_y(gv)
         elems.append(f'<line x1="{pad_l}" y1="{gy:.1f}" x2="{pad_l + pw}" y2="{gy:.1f}" stroke="{theme["grid_line"]}" stroke-width="1" stroke-dasharray="{"0" if ti == 0 else "3 3"}"/>')
         elems.append(f'<text x="{pad_l - 8}" y="{gy + 4:.1f}" text-anchor="end" class="ct-mono" font-size="10.5" fill="{theme["ink_muted"]}">{fmt_num(gv, tick_dec)}</text>')
-        if has_line and len(y_ticks) > 1:
-            rv = (ti / (len(y_ticks) - 1)) * r_max
-            elems.append(f'<text x="{pad_l + pw + 8}" y="{gy + 4:.1f}" text-anchor="start" class="ct-mono" font-size="10" fill="{theme["tertiary"]}">{fmt_num(rv, 0, line_suffix)}</text>')
-
     step = pw / len(cats)
     bw = min(44.0, step * 0.52)
     centers: list[float] = []
@@ -319,8 +370,8 @@ def render_combo_bar_line(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     for idx, (cat, val) in enumerate(zip(cats, bars)):
         cx = pad_l + step * (idx + 0.5)
         centers.append(cx)
-        bh = (val / max_b) * ph
-        by = pad_t + ph - bh
+        bh = abs(bar_y(val) - bar_y(0))
+        by = min(bar_y(val), bar_y(0))
         bar_tops.append(by)
         if highlight_only is not None:
             is_hi = idx == int(highlight_only)
@@ -342,13 +393,13 @@ def render_combo_bar_line(spec: dict[str, Any], theme: dict[str, Any]) -> str:
         if highlight_only is not None and idx == int(highlight_only) and highlight_tag:
             elems.append(f'<text x="{cx:.1f}" y="{by - 18:.1f}" text-anchor="middle" class="ct-font" font-size="10.2" font-weight="700" fill="{theme["primary"]}">{esc(highlight_tag)}</text>')
         if not spec.get("hide_bar_values"):
-            elems.append(f'<text x="{cx:.1f}" y="{by - 6:.1f}" text-anchor="middle" class="ct-mono" font-size="10.5" font-weight="600" fill="{theme["ink"]}">{fmt_num(val, decimals)}</text>')
-        elems.append(f'<text x="{cx:.1f}" y="{pad_t + ph + 18:.1f}" text-anchor="middle" class="ct-mono" font-size="10.5" fill="{theme["ink_secondary"]}">{esc(cat)}</text>')
+            elems.append(f'<text x="{cx:.1f}" y="{bar_y(val) + (12 if val < 0 else -6):.1f}" text-anchor="middle" class="ct-mono" font-size="10.5" font-weight="600" fill="{theme["ink"]}">{fmt_num(val, decimals)}</text>')
+        elems.append(f'<text x="{cx:.1f}" y="{pad_t + ph + 26:.1f}" text-anchor="middle" class="ct-mono" font-size="10.5" fill="{theme["ink_secondary"]}">{short_label(cat, step / 12)}</text>')
 
     thresh = spec.get("threshold_line")
     if isinstance(thresh, dict) and thresh.get("value") is not None:
-        tv = float(thresh["value"])
-        ty = pad_t + ph - (tv / max_b) * ph
+        tv = number(thresh["value"])
+        ty = bar_y(tv)
         tlbl = str(thresh.get("label") or "")
         elems.append(f'<line x1="{pad_l - 6}" y1="{ty:.1f}" x2="{pad_l + pw + 6}" y2="{ty:.1f}" stroke="{theme["primary"]}" stroke-width="1.6" stroke-dasharray="5 3"/>')
         if tlbl:
@@ -361,12 +412,11 @@ def render_combo_bar_line(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     if valid_line:
         l_min = min(v for _, v in valid_line)
         l_max = max(v for _, v in valid_line)
-        span = max(l_max - l_min, 1e-6)
+        span = l_max - l_min or 1.0
         # Keep growth line band strictly above all bar value labels AND strictly below CAGR badge arch
         safe_ceiling = 40.0 if has_cagr else 22.0
         safe_floor = min(pad_t + ph * 0.30, highest_bar_label_y - 12.0)
-        if safe_floor < safe_ceiling + 26.0:
-            safe_floor = max(safe_ceiling + 26.0, highest_bar_label_y - 8.0)
+        safe_floor = min(pad_t - 28, max(safe_floor, safe_ceiling + 26))
         band_height = max(22.0, min(ph * 0.22, safe_floor - safe_ceiling))
         band_bottom = safe_ceiling + band_height
         pts = []
@@ -387,7 +437,7 @@ def render_combo_bar_line(spec: dict[str, Any], theme: dict[str, Any]) -> str:
             elems.append(f'<text x="{lx:.1f}" y="{ly - 8:.1f}" text-anchor="middle" class="ct-mono" font-size="9.6" font-weight="600" fill="{theme["tertiary"]}">{fmt_num(v, 1, line_suffix)}</text>')
         if line_lbl_txt:
             lx_last, ly_last, _ = pts[-1]
-            elems.append(f'<text x="{lx_last + 9:.1f}" y="{ly_last + 3.5:.1f}" class="ct-font" font-size="9.8" font-weight="600" fill="{theme["tertiary"]}">{esc(line_lbl_txt)}</text>')
+            elems.append(f'<text x="{lx_last + 9:.1f}" y="{ly_last + 3.5:.1f}" class="ct-font" font-size="9.8" font-weight="600" fill="{theme["tertiary"]}">{short_label(line_lbl_txt, 16)}</text>')
 
     cagr_text = spec.get("cagr_badge")
     if cagr_text and len(centers) >= 2:
@@ -420,7 +470,7 @@ def render_waterfall(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     peaks = [0.0]
     for st in steps:
         kind = st.get("kind", "delta")
-        v = float(st["value"])
+        v = number(st["value"])
         if kind == "total":
             low, high = 0.0, v
             running = v
@@ -431,9 +481,9 @@ def render_waterfall(spec: dict[str, Any], theme: dict[str, Any]) -> str:
         computed.append((st["label"], v, kind, low, high))
 
     raw_min = min(0.0, min(peaks) * 1.10)
-    raw_max = max(peaks) * 1.12 or 1.0
+    raw_max = max(peaks) * 1.12
     y_min, y_max, y_ticks = nice_axis_ticks(raw_min, raw_max, target_intervals=4)
-    tick_dec = 1 if (len(y_ticks) >= 2 and abs((y_ticks[1] - y_ticks[0]) - round(y_ticks[1] - y_ticks[0])) > 1e-4) else 0
+    tick_dec = 2 if len(y_ticks) > 1 and not (y_ticks[1] - y_ticks[0]).is_integer() else 0
 
     def y_pos(val: float) -> float:
         return pad_t + ph - ((val - y_min) / (y_max - y_min)) * ph
@@ -480,7 +530,8 @@ def render_waterfall(spec: dict[str, Any], theme: dict[str, Any]) -> str:
         rx_wf = "0" if theme.get("is_swiss") else "2"
         elems.append(f'<rect x="{cx - bw / 2:.1f}" y="{y1:.1f}" width="{bw:.1f}" height="{bh:.1f}" fill="{fill}" rx="{rx_wf}"/>')
         lbl_y = y1 - 6 if val >= 0 or kind == "total" else y2 + 14
-        elems.append(f'<text x="{cx:.1f}" y="{lbl_y:.1f}" text-anchor="middle" class="ct-mono" font-size="11" font-weight="700" fill="{fill if kind != "total" else theme["ink"]}">{esc(txt)}</text>')
+        label_ink = label_color(theme["surface"], fill) if kind != "total" else theme["ink"]
+        elems.append(f'<text x="{cx:.1f}" y="{lbl_y:.1f}" text-anchor="middle" class="ct-mono" font-size="11" font-weight="700" fill="{label_ink}">{txt}</text>')
         if kind != "total" and val < 0 and high > 0:
             elems.append(f'<text x="{cx:.1f}" y="{y2 + 27:.1f}" text-anchor="middle" class="ct-mono" font-size="9.2" fill="{theme["ink_muted"]}">余 {fmt_num(high, decimals, unit_sfx)}</text>')
         for l_i, line in enumerate(wrap_lines(lbl, max_units=col_w / 10.5)):
@@ -497,7 +548,10 @@ def render_marimekko(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     columns = spec["columns"]  # [{"label": "...", "size": 45, "segments": [{"name": "...", "share": 50}]}]
     pad_l, pad_r, pad_t, pad_b = 42, 16, 26, 44
     pw, ph = w - pad_l - pad_r, h - pad_t - pad_b
-    total_size = sum(float(c["size"]) for c in columns)
+    total_size = sum(number(c["size"]) for c in columns)
+    if any(number(c["size"]) < 0 or any(number(seg["share"]) < 0 for seg in c["segments"])
+           for c in columns):
+        raise ValueError("Marimekko widths and shares cannot be negative")
     if not math.isfinite(total_size) or total_size <= 0:
         raise ValueError("Marimekko requires a positive finite total width")
     palette = theme["series"]
@@ -518,21 +572,21 @@ def render_marimekko(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     gap = 3.0
     usable_w = pw - gap * (len(columns) - 1)
     for col in columns:
-        cw = (float(col["size"]) / total_size) * usable_w
-        cur_y = float(pad_t)
-        seg_sum = sum(float(s["share"]) for s in col["segments"]) or 100.0
+        cw = (number(col["size"]) / total_size) * usable_w
+        cur_y = number(pad_t)
+        seg_sum = sum(number(s["share"]) for s in col["segments"]) or 100.0
         for seg in col["segments"]:
-            sh = (float(seg["share"]) / seg_sum) * ph
+            sh = (number(seg["share"]) / seg_sum) * ph
             col_hex = color_map[seg["name"]]
             elems.append(f'<rect x="{cur_x:.1f}" y="{cur_y:.1f}" width="{cw:.1f}" height="{sh:.1f}" fill="{col_hex}" stroke="{theme["surface"]}" stroke-width="1.2"/>')
-            txt_col = "#FFFFFF" if rel_luminance(col_hex) < 0.48 else theme["ink"]
+            txt_col = label_color(col_hex, theme["ink"])
             if cw >= 58 and sh >= 24:
-                elems.append(f'<text x="{cur_x + cw / 2:.1f}" y="{cur_y + sh / 2 - 1:.1f}" text-anchor="middle" class="ct-font" font-size="9.8" font-weight="600" fill="{txt_col}">{esc(seg["name"])}</text>')
-                elems.append(f'<text x="{cur_x + cw / 2:.1f}" y="{cur_y + sh / 2 + 11:.1f}" text-anchor="middle" class="ct-mono" font-size="9.5" fill="{txt_col}">{fmt_num(float(seg["share"]), 0, "%")}</text>')
+                elems.append(f'<text x="{cur_x + cw / 2:.1f}" y="{cur_y + sh / 2 - 1:.1f}" text-anchor="middle" class="ct-font" font-size="9.8" font-weight="600" fill="{txt_col}">{short_label(seg["name"], cw / 11)}</text>')
+                elems.append(f'<text x="{cur_x + cw / 2:.1f}" y="{cur_y + sh / 2 + 11:.1f}" text-anchor="middle" class="ct-mono" font-size="9.5" fill="{txt_col}">{fmt_num(number(seg["share"]), 0, "%")}</text>')
             elif cw >= 36 and sh >= 16:
-                elems.append(f'<text x="{cur_x + cw / 2:.1f}" y="{cur_y + sh / 2 + 3.5:.1f}" text-anchor="middle" class="ct-mono" font-size="9" fill="{txt_col}">{fmt_num(float(seg["share"]), 0, "%")}</text>')
+                elems.append(f'<text x="{cur_x + cw / 2:.1f}" y="{cur_y + sh / 2 + 3.5:.1f}" text-anchor="middle" class="ct-mono" font-size="9" fill="{txt_col}">{fmt_num(number(seg["share"]), 0, "%")}</text>')
             cur_y += sh
-        elems.append(f'<text x="{cur_x + cw / 2:.1f}" y="{pad_t - 7}" text-anchor="middle" class="ct-mono" font-size="9.5" font-weight="600" fill="{theme["ink_secondary"]}">{fmt_num(float(col["size"]), 1)}{esc(spec.get("size_unit", ""))}</text>')
+        elems.append(f'<text x="{cur_x + cw / 2:.1f}" y="{pad_t - 7}" text-anchor="middle" class="ct-mono" font-size="9.5" font-weight="600" fill="{theme["ink_secondary"]}">{fmt_num(number(col["size"]), 1)}{esc(spec.get("size_unit", ""))}</text>')
         for li, ln in enumerate(wrap_lines(col["label"], max_units=max(4.0, cw / 11.0))):
             elems.append(f'<text x="{cur_x + cw / 2:.1f}" y="{pad_t + ph + 15 + li * 12:.1f}" text-anchor="middle" class="ct-font" font-size="9.8" fill="{theme["ink"]}">{esc(ln)}</text>')
         cur_x += cw + gap
@@ -541,11 +595,11 @@ def render_marimekko(spec: dict[str, Any], theme: dict[str, Any]) -> str:
 
 
 def render_tornado(spec: dict[str, Any], theme: dict[str, Any]) -> str:
-    base = float(spec["base_value"])
+    base = number(spec["base_value"])
     unit = spec.get("unit", "")
     drivers = sorted(
         spec["drivers"],
-        key=lambda d: abs(float(d["high_outcome"]) - float(d["low_outcome"])),
+        key=lambda d: abs(number(d["high_outcome"]) - number(d["low_outcome"])),
         reverse=True,
     )
     row_h = 34
@@ -554,9 +608,8 @@ def render_tornado(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     h = pad_t + pad_b + len(drivers) * row_h
     pw = w - pad_l - pad_r
 
-    vals = [base] + [float(d["low_outcome"]) for d in drivers] + [float(d["high_outcome"]) for d in drivers]
-    v_min = min(vals) - (max(vals) - min(vals)) * 0.14
-    v_max = max(vals) + (max(vals) - min(vals)) * 0.14
+    vals = [base] + [number(d["low_outcome"]) for d in drivers] + [number(d["high_outcome"]) for d in drivers]
+    v_min, v_max = padded_range(vals)
 
     def x_pos(v: float) -> float:
         return pad_l + ((v - v_min) / (v_max - v_min)) * pw
@@ -567,10 +620,10 @@ def render_tornado(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     ]
     for idx, d in enumerate(drivers):
         cy = pad_t + idx * row_h + row_h / 2
-        lo, hi = float(d["low_outcome"]), float(d["high_outcome"])
+        lo, hi = number(d["low_outcome"]), number(d["high_outcome"])
         x_lo, x_hi = x_pos(lo), x_pos(hi)
         elems.append(f'<line x1="{pad_l}" y1="{cy:.1f}" x2="{pad_l + pw}" y2="{cy:.1f}" stroke="{theme["grid_line"]}" stroke-width="1"/>')
-        elems.append(f'<text x="{pad_l - 10}" y="{cy + 4:.1f}" text-anchor="end" class="ct-font" font-size="10.5" fill="{theme["ink"]}">{esc(d["label"])}</text>')
+        elems.append(f'<text x="{pad_l - 10}" y="{cy + 4:.1f}" text-anchor="end" class="ct-font" font-size="10.5" fill="{theme["ink"]}">{short_label(d["label"], 15)}</text>')
 
         left_v, right_v = min(lo, hi), max(lo, hi)
         if left_v < base - 1e-6:
@@ -595,12 +648,11 @@ def render_football_field(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     h = pad_t + pad_b + len(methods) * row_h
     pw = w - pad_l - pad_r
 
-    all_v = [float(m["low"]) for m in methods] + [float(m["high"]) for m in methods]
+    all_v = [number(m["low"]) for m in methods] + [number(m["high"]) for m in methods]
     ref_v = spec.get("reference_value")
     if ref_v is not None:
-        all_v.append(float(ref_v))
-    v_min = min(all_v) * 0.85
-    v_max = max(all_v) * 1.12
+        all_v.append(number(ref_v))
+    v_min, v_max = padded_range(all_v)
 
     def x_pos(v: float) -> float:
         return pad_l + ((v - v_min) / (v_max - v_min)) * pw
@@ -608,20 +660,20 @@ def render_football_field(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     elems: list[str] = []
     for idx, m in enumerate(methods):
         cy = pad_t + idx * row_h + row_h / 2
-        xl, xh = x_pos(float(m["low"])), x_pos(float(m["high"]))
-        xm = x_pos(float(m.get("mid", (float(m["low"]) + float(m["high"])) / 2)))
+        xl, xh = x_pos(number(m["low"])), x_pos(number(m["high"]))
+        xm = x_pos(number(m.get("mid", (number(m["low"]) + number(m["high"])) / 2)))
         col = theme["primary"] if idx == 0 else theme["secondary"]
         elems.append(f'<line x1="{pad_l}" y1="{cy:.1f}" x2="{pad_l + pw}" y2="{cy:.1f}" stroke="{theme["grid_line"]}" stroke-width="1"/>')
-        elems.append(f'<text x="{pad_l - 12}" y="{cy + 4:.1f}" text-anchor="end" class="ct-font" font-size="10.5" fill="{theme["ink"]}">{esc(m["label"])}</text>')
+        elems.append(f'<text x="{pad_l - 12}" y="{cy + 4:.1f}" text-anchor="end" class="ct-font" font-size="10.5" fill="{theme["ink"]}">{short_label(m["label"], 15)}</text>')
         elems.append(f'<rect x="{xl:.1f}" y="{cy - 9:.1f}" width="{max(4.0, xh - xl):.1f}" height="18" fill="{col}" fill-opacity="0.22" stroke="{col}" stroke-width="1.5" rx="3"/>')
         elems.append(f'<polygon points="{xm:.1f},{cy - 6:.1f} {xm + 5:.1f},{cy:.1f} {xm:.1f},{cy + 6:.1f} {xm - 5:.1f},{cy:.1f}" fill="{col}"/>')
-        elems.append(f'<text x="{xl - 6:.1f}" y="{cy + 3.5:.1f}" text-anchor="end" class="ct-mono" font-size="9.5" fill="{theme["ink_secondary"]}">{fmt_num(float(m["low"]), 1, unit)}</text>')
-        elems.append(f'<text x="{xh + 6:.1f}" y="{cy + 3.5:.1f}" text-anchor="start" class="ct-mono" font-size="9.5" font-weight="600" fill="{theme["ink"]}">{fmt_num(float(m["high"]), 1, unit)}</text>')
+        elems.append(f'<text x="{xl - 6:.1f}" y="{cy + 3.5:.1f}" text-anchor="end" class="ct-mono" font-size="9.5" fill="{theme["ink_secondary"]}">{fmt_num(number(m["low"]), 1, unit)}</text>')
+        elems.append(f'<text x="{xh + 6:.1f}" y="{cy + 3.5:.1f}" text-anchor="start" class="ct-mono" font-size="9.5" font-weight="600" fill="{theme["ink"]}">{fmt_num(number(m["high"]), 1, unit)}</text>')
 
     if ref_v is not None:
-        rx = x_pos(float(ref_v))
+        rx = x_pos(number(ref_v))
         elems.append(f'<line x1="{rx:.1f}" y1="{pad_t - 8}" x2="{rx:.1f}" y2="{h - pad_b + 6}" stroke="{theme["primary"]}" stroke-width="1.6" stroke-dasharray="4 3"/>')
-        elems.append(f'<text x="{rx:.1f}" y="15" text-anchor="middle" class="ct-mono" font-size="10" font-weight="700" fill="{theme["primary"]}">{esc(spec.get("reference_label", "锚点"))}: {fmt_num(float(ref_v), 1, unit)}</text>')
+        elems.append(f'<text x="{rx:.1f}" y="15" text-anchor="middle" class="ct-mono" font-size="10" font-weight="700" fill="{theme["primary"]}">{esc(spec.get("reference_label", "锚点"))}: {fmt_num(number(ref_v), 1, unit)}</text>')
 
     return chart_shell(spec, theme, "".join(elems), width=760, canvas_h=h)
 
@@ -631,14 +683,14 @@ def render_quadrant_biplot(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     pad_l, pad_r, pad_t, pad_b = 52, 28, 22, 36
     pw, ph = w - pad_l - pad_r, h - pad_t - pad_b
     pts = spec["points"]
-    xs = [float(p["x"]) for p in pts]
-    ys = [float(p["y"]) for p in pts]
+    xs = [number(p["x"]) for p in pts]
+    ys = [number(p["y"]) for p in pts]
     span_x = max(max(abs(min(xs)), abs(max(xs))) * 1.25, 1.0)
     span_y = max(max(abs(min(ys)), abs(max(ys))) * 1.25, 1.0)
-    x_min, x_max = (min(xs) - 0.15 * (max(xs) - min(xs) or 1), max(xs) + 0.18 * (max(xs) - min(xs) or 1)) if not spec.get("centered_origin", True) else (-span_x, span_x)
-    y_min, y_max = (min(ys) - 0.15 * (max(ys) - min(ys) or 1), max(ys) + 0.18 * (max(ys) - min(ys) or 1)) if not spec.get("centered_origin", True) else (-span_y, span_y)
-    mid_x_val = float(spec.get("split_x", (x_min + x_max) / 2 if not spec.get("centered_origin", True) else 0.0))
-    mid_y_val = float(spec.get("split_y", (y_min + y_max) / 2 if not spec.get("centered_origin", True) else 0.0))
+    x_min, x_max = padded_range(xs) if not spec.get("centered_origin", True) else (-span_x, span_x)
+    y_min, y_max = padded_range(ys) if not spec.get("centered_origin", True) else (-span_y, span_y)
+    mid_x_val = number(spec.get("split_x", (x_min + x_max) / 2 if not spec.get("centered_origin", True) else 0.0))
+    mid_y_val = number(spec.get("split_y", (y_min + y_max) / 2 if not spec.get("centered_origin", True) else 0.0))
 
     def xp(v: float) -> float:
         return pad_l + ((v - x_min) / (x_max - x_min)) * pw
@@ -669,16 +721,18 @@ def render_quadrant_biplot(spec: dict[str, Any], theme: dict[str, Any]) -> str:
         (pad_l + pw - 6 - text_units(quads[3]) * 10.5, pad_t + ph - 20, pad_l + pw - 6, pad_t + ph - 4),
     ]
     for p in pts:
-        px, py = xp(float(p["x"])), yp(float(p["y"]))
+        px, py = xp(number(p["x"])), yp(number(p["y"]))
         kind = p.get("kind", "brand")
-        r = float(p.get("size", 7.0 if kind != "attribute" else 6.0))
+        r = number(p.get("size", 7.0 if kind != "attribute" else 5.0))
+        if not 0 < r <= min(pw, ph) / 2:
+            raise ValueError("point size outside plotting area")
         pad_m = 4.5
         placed_boxes.append((px - r - pad_m, py - r - pad_m, px + r + pad_m, py + r + pad_m))
 
     for p in pts:
-        px, py = xp(float(p["x"])), yp(float(p["y"]))
+        px, py = xp(number(p["x"])), yp(number(p["y"]))
         kind = p.get("kind", "brand")
-        r = float(p.get("size", 7.0 if kind != "attribute" else 5.0))
+        r = number(p.get("size", 7.0 if kind != "attribute" else 5.0))
         highlight = bool(p.get("highlight", False))
         if kind == "attribute":
             elems.append(f'<polygon points="{px:.1f},{py - 5.0:.1f} {px + 5.0:.1f},{py + 4.0:.1f} {px - 5.0:.1f},{py + 4.0:.1f}" fill="{theme["tertiary"]}"/>')
@@ -688,7 +742,7 @@ def render_quadrant_biplot(spec: dict[str, Any], theme: dict[str, Any]) -> str:
             elems.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{r:.1f}" fill="{col}" fill-opacity="{0.88 if highlight else 0.68}" stroke="{theme["surface"]}" stroke-width="1.5"/>')
             t_col, fw = (theme["primary"] if highlight else theme["ink"]), ("700" if highlight else "600")
 
-        lbl_w = text_units(p["label"]) * 10.4 + 6
+        lbl_w = min(16.0, text_units(p["label"])) * 10.4 + 6
         lbl_h = 13.5
         candidates = [
             (0.0, -r - 7.0, "middle"),
@@ -708,7 +762,7 @@ def render_quadrant_biplot(spec: dict[str, Any], theme: dict[str, Any]) -> str:
             (-r - 18.0, 10.0, "end"),
         ]
         best_cand = candidates[0]
-        best_penalty = float("inf")
+        best_penalty = math.inf
         for idx_c, (dx, dy, anc) in enumerate(candidates):
             tx = px + dx
             ty = py + dy
@@ -744,7 +798,7 @@ def render_quadrant_biplot(spec: dict[str, Any], theme: dict[str, Any]) -> str:
             elems.append(f'<line x1="{px:.1f}" y1="{py:.1f}" x2="{tx:.1f}" y2="{ty - 3.5:.1f}" stroke="{theme["border"]}" stroke-width="0.9"/>')
         bx0 = tx - lbl_w / 2 if anchor == "middle" else (tx if anchor == "start" else tx - lbl_w)
         placed_boxes.append((bx0 - 1.5, ty - lbl_h + 1, bx0 + lbl_w + 1.5, ty + 3))
-        elems.append(f'<text x="{tx:.1f}" y="{ty:.1f}" text-anchor="{anchor}" class="ct-font" font-size="10" font-weight="{fw}" fill="{t_col}">{esc(p["label"])}</text>')
+        elems.append(f'<text x="{tx:.1f}" y="{ty:.1f}" text-anchor="{anchor}" class="ct-font" font-size="10" font-weight="{fw}" fill="{t_col}">{short_label(p["label"], 16)}</text>')
 
     return chart_shell(spec, theme, "".join(elems), width=760, canvas_h=h)
 
@@ -769,22 +823,32 @@ def render_sankey(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     node_box: dict[str, dict[str, float]] = {}
     palette = theme["series"]
     for s_idx, col in enumerate(stages):
-        tot = sum(float(n["value"]) for n in col)
+        tot = sum(number(n["value"]) for n in col)
+        if tot <= 0 or any(number(n["value"]) < 0 for n in col):
+            raise ValueError("Sankey requires nonnegative nodes and positive totals")
         gap = 14.0
         usable_h = ph - gap * max(0, len(col) - 1)
-        cy = float(pad_t)
+        if usable_h <= 0:
+            raise ValueError("too many nodes in Sankey stage")
+        cy = number(pad_t)
         for n_idx, n in enumerate(col):
-            nh = max(12.0, (float(n["value"]) / tot) * usable_h)
+            nh = (number(n["value"]) / tot) * usable_h
             col_hex = chart_color(n.get("color"), palette[(s_idx * 2 + n_idx) % len(palette)])
-            node_box[n["id"]] = {"x": stage_x[s_idx], "y": cy, "h": nh, "val": float(n["value"]), "out_off": 0.0, "in_off": 0.0, "color": col_hex, "label": n["label"], "stage": s_idx}
+            node_box[n["id"]] = {"x": stage_x[s_idx], "y": cy, "h": nh, "val": number(n["value"]), "out_off": 0.0, "in_off": 0.0, "color": col_hex, "label": n["label"], "stage": s_idx}
             cy += nh + gap
 
     elems: list[str] = []
     for lk in links:
         src, dst = node_box[lk["source"]], node_box[lk["target"]]
-        v = float(lk["value"])
+        v = number(lk["value"])
+        if v == 0:
+            continue
+        if v < 0 or v > min(src["val"], dst["val"]):
+            raise ValueError("Sankey flow outside node bounds")
         sh = (v / src["val"]) * src["h"]
         dh = (v / dst["val"]) * dst["h"]
+        if src["out_off"] + sh > src["h"] + 1e-6 or dst["in_off"] + dh > dst["h"] + 1e-6:
+            raise ValueError("Sankey flows exceed node totals")
         y0 = src["y"] + src["out_off"]
         y1 = dst["y"] + dst["in_off"]
         src["out_off"] += sh
@@ -804,7 +868,7 @@ def render_sankey(spec: dict[str, Any], theme: dict[str, Any]) -> str:
         is_last = nb["stage"] == len(stages) - 1
         tx = nb["x"] - 6 if is_last else nb["x"] + node_w + 6
         anchor = "end" if is_last else "start"
-        elems.append(f'<text x="{tx:.1f}" y="{nb["y"] + nb["h"] / 2 + 3.5:.1f}" text-anchor="{anchor}" class="ct-font" font-size="10" font-weight="600" fill="{theme["ink"]}">{esc(nb["label"])} ({fmt_num(nb["val"], 1, unit)})</text>')
+        elems.append(f'<text x="{tx:.1f}" y="{nb["y"] + nb["h"] / 2 + 3.5:.1f}" text-anchor="{anchor}" class="ct-font" font-size="10" font-weight="600" fill="{theme["ink"]}">{short_label(nb["label"], 18)} ({fmt_num(nb["val"], 1, unit)})</text>')
 
     return chart_shell(spec, theme, "".join(elems), width=760, canvas_h=h)
 
@@ -816,8 +880,8 @@ def render_slopegraph(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     ph = h - pad_t - pad_b
     series = spec["series"]
     unit = spec.get("unit", "%")
-    all_v = [float(s["start"]) for s in series] + [float(s["end"]) for s in series]
-    v_min, v_max = min(all_v) * 0.85, max(all_v) * 1.1
+    all_v = [number(s["start"]) for s in series] + [number(s["end"]) for s in series]
+    v_min, v_max = padded_range(all_v)
 
     def yp(v: float) -> float:
         return pad_t + ph - ((v - v_min) / (v_max - v_min or 1.0)) * ph
@@ -829,15 +893,15 @@ def render_slopegraph(spec: dict[str, Any], theme: dict[str, Any]) -> str:
         f'<text x="{x2}" y="18" text-anchor="middle" class="ct-mono" font-size="11" font-weight="700" fill="{theme["ink"]}">{esc(spec["right_period"])}</text>',
     ]
     for s in series:
-        y1, y2 = yp(float(s["start"])), yp(float(s["end"]))
+        y1, y2 = yp(number(s["start"])), yp(number(s["end"]))
         hi = bool(s.get("highlight", False))
         col = theme["primary"] if hi else theme["ink_muted"]
         sw = "2.6" if hi else "1.4"
         elems.append(f'<line x1="{x1}" y1="{y1:.1f}" x2="{x2}" y2="{y2:.1f}" stroke="{col}" stroke-width="{sw}"/>')
         elems.append(f'<circle cx="{x1}" cy="{y1:.1f}" r="3.5" fill="{col}"/>')
         elems.append(f'<circle cx="{x2}" cy="{y2:.1f}" r="3.5" fill="{col}"/>')
-        elems.append(f'<text x="{x1 - 10}" y="{y1 + 3.5:.1f}" text-anchor="end" class="ct-font" font-size="10.2" font-weight="{"700" if hi else "500"}" fill="{col if hi else theme["ink_secondary"]}">{esc(s["name"])} · {fmt_num(float(s["start"]), 1, unit)}</text>')
-        elems.append(f'<text x="{x2 + 10}" y="{y2 + 3.5:.1f}" text-anchor="start" class="ct-font" font-size="10.2" font-weight="{"700" if hi else "500"}" fill="{col if hi else theme["ink_secondary"]}">{fmt_num(float(s["end"]), 1, unit)} · {esc(s["name"])}</text>')
+        elems.append(f'<text x="{x1 - 10}" y="{y1 + 3.5:.1f}" text-anchor="end" class="ct-font" font-size="10.2" font-weight="{"700" if hi else "500"}" fill="{col if hi else theme["ink_secondary"]}">{short_label(s["name"], 9)} · {fmt_num(number(s["start"]), 1, unit)}</text>')
+        elems.append(f'<text x="{x2 + 10}" y="{y2 + 3.5:.1f}" text-anchor="start" class="ct-font" font-size="10.2" font-weight="{"700" if hi else "500"}" fill="{col if hi else theme["ink_secondary"]}">{fmt_num(number(s["end"]), 1, unit)} · {short_label(s["name"], 9)}</text>')
 
     return chart_shell(spec, theme, "".join(elems), width=760, canvas_h=h)
 
@@ -850,8 +914,8 @@ def render_small_multiples(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     cell_w = 700 / cols
     cell_h = 128
     h = rows * cell_h + 10
-    all_v = [float(v) for p in panels for v in p["values"]]
-    v_min, v_max = min(0.0, min(all_v)), max(all_v) * 1.15 or 1.0
+    all_v = [number(v) for p in panels for v in p["values"]]
+    v_min, v_max = padded_range([0.0, *all_v])
     unit = spec.get("unit", "")
 
     elems: list[str] = []
@@ -867,20 +931,20 @@ def render_small_multiples(spec: dict[str, Any], theme: dict[str, Any]) -> str:
             return px, py
 
         elems.append(f'<rect x="{ox:.1f}" y="{oy:.1f}" width="{cell_w - 6:.1f}" height="{cell_h - 10:.1f}" fill="{theme["surface_alt"]}" fill-opacity="0.45" rx="4"/>')
-        elems.append(f'<text x="{ox + 10:.1f}" y="{oy + 16:.1f}" class="ct-font" font-size="10.5" font-weight="700" fill="{theme["ink"]}">{esc(focal["name"])}</text>')
+        elems.append(f'<text x="{ox + 10:.1f}" y="{oy + 16:.1f}" class="ct-font" font-size="10.5" font-weight="700" fill="{theme["ink"]}">{short_label(focal["name"], (cell_w - 100) / 11)}</text>')
         for peer in panels:
             if peer["name"] == focal["name"]:
                 continue
-            pts_str = " ".join(f"{pt(i, float(v))[0]:.1f},{pt(i, float(v))[1]:.1f}" for i, v in enumerate(peer["values"]))
+            pts_str = " ".join(f"{pt(i, number(v))[0]:.1f},{pt(i, number(v))[1]:.1f}" for i, v in enumerate(peer["values"]))
             elems.append(f'<polyline points="{pts_str}" fill="none" stroke="{theme["border"]}" stroke-width="1.2"/>')
 
-        f_pts = [pt(i, float(v)) for i, v in enumerate(focal["values"])]
+        f_pts = [pt(i, number(v)) for i, v in enumerate(focal["values"])]
         f_str = " ".join(f"{px:.1f},{py:.1f}" for px, py in f_pts)
         elems.append(f'<polyline points="{f_str}" fill="none" stroke="{theme["primary"]}" stroke-width="2.3"/>')
         elems.append(f'<circle cx="{f_pts[-1][0]:.1f}" cy="{f_pts[-1][1]:.1f}" r="3.2" fill="{theme["primary"]}"/>')
-        elems.append(f'<text x="{ox + cell_w - 14:.1f}" y="{oy + 16:.1f}" text-anchor="end" class="ct-mono" font-size="10.5" font-weight="700" fill="{theme["primary"]}">{fmt_num(float(focal["values"][-1]), 1, unit)}</text>')
-        elems.append(f'<text x="{ox + 10:.1f}" y="{oy + cell_h - 15:.1f}" class="ct-mono" font-size="8.8" fill="{theme["ink_muted"]}">{esc(cats[0])}</text>')
-        elems.append(f'<text x="{ox + 10 + pw:.1f}" y="{oy + cell_h - 15:.1f}" text-anchor="end" class="ct-mono" font-size="8.8" fill="{theme["ink_muted"]}">{esc(cats[-1])}</text>')
+        elems.append(f'<text x="{ox + cell_w - 14:.1f}" y="{oy + 16:.1f}" text-anchor="end" class="ct-mono" font-size="10.5" font-weight="700" fill="{theme["primary"]}">{fmt_num(number(focal["values"][-1]), 1, unit)}</text>')
+        elems.append(f'<text x="{ox + 10:.1f}" y="{oy + cell_h - 15:.1f}" class="ct-mono" font-size="8.8" fill="{theme["ink_muted"]}">{short_label(cats[0], pw / 20)}</text>')
+        elems.append(f'<text x="{ox + 10 + pw:.1f}" y="{oy + cell_h - 15:.1f}" text-anchor="end" class="ct-mono" font-size="8.8" fill="{theme["ink_muted"]}">{short_label(cats[-1], pw / 20)}</text>')
 
     return chart_shell(spec, theme, "".join(elems), width=760, canvas_h=h)
 
@@ -899,7 +963,7 @@ def render_heatmap_matrix(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     rh = 32.0
     h = int(pad_t + len(rows) * rh + 16)
 
-    flat = [float(v) for r in mat for v in r if v is not None]
+    flat = [number(v) for r in mat for v in r if v is not None]
     vmin, vmax = min(flat), max(flat)
     elems: list[str] = []
 
@@ -907,24 +971,24 @@ def render_heatmap_matrix(spec: dict[str, Any], theme: dict[str, Any]) -> str:
         elems.append(f'<text x="{pad_l - 10}" y="22" text-anchor="end" class="ct-mono" font-size="9.8" font-weight="600" fill="{theme["ink_muted"]}">{esc(spec["axis_corner_label"])}</text>')
     for j, cl in enumerate(cols):
         cx = pad_l + j * cw + cw / 2
-        elems.append(f'<text x="{cx:.1f}" y="22" text-anchor="middle" class="ct-mono" font-size="10" font-weight="700" fill="{theme["ink"]}">{esc(cl)}</text>')
+        elems.append(f'<text x="{cx:.1f}" y="22" text-anchor="middle" class="ct-mono" font-size="10" font-weight="700" fill="{theme["ink"]}">{short_label(cl, cw / 11)}</text>')
 
     for i, rl in enumerate(rows):
         ry = pad_t + i * rh
-        elems.append(f'<text x="{pad_l - 10}" y="{ry + rh / 2 + 4:.1f}" text-anchor="end" class="ct-mono" font-size="10" font-weight="600" fill="{theme["ink"]}">{esc(rl)}</text>')
+        elems.append(f'<text x="{pad_l - 10}" y="{ry + rh / 2 + 4:.1f}" text-anchor="end" class="ct-mono" font-size="10" font-weight="600" fill="{theme["ink"]}">{short_label(rl, 12)}</text>')
         for j, val in enumerate(mat[i]):
             cx = pad_l + j * cw
             if val is None:
                 elems.append(f'<rect x="{cx + 1.5:.1f}" y="{ry + 1.5:.1f}" width="{cw - 3:.1f}" height="{rh - 3:.1f}" fill="{theme["surface_alt"]}" rx="3"/>')
                 elems.append(f'<text x="{cx + cw / 2:.1f}" y="{ry + rh / 2 + 4:.1f}" text-anchor="middle" class="ct-mono" font-size="10" fill="{theme["ink_muted"]}">N/A</text>')
                 continue
-            t = (float(val) - vmin) / (vmax - vmin) if vmax > vmin else 0.5
+            t = (number(val) - vmin) / (vmax - vmin) if vmax > vmin else 0.5
             bg = mix_hex(theme["surface_alt"], theme["secondary"], 0.12 + 0.80 * t)
-            fg = "#FFFFFF" if rel_luminance(bg) < 0.48 else theme["ink"]
+            fg = label_color(bg, theme["ink"])
             is_hi = (i, j) == highlight_rc
             stroke = f'stroke="{theme["primary"]}" stroke-width="2.4"' if is_hi else ""
             elems.append(f'<rect x="{cx + 1.5:.1f}" y="{ry + 1.5:.1f}" width="{cw - 3:.1f}" height="{rh - 3:.1f}" fill="{bg}" {stroke} rx="3"/>')
-            elems.append(f'<text x="{cx + cw / 2:.1f}" y="{ry + rh / 2 + 4:.1f}" text-anchor="middle" class="ct-mono" font-size="10.2" font-weight="{"700" if is_hi else "500"}" fill="{fg}">{fmt_num(float(val), decimals, unit)}</text>')
+            elems.append(f'<text x="{cx + cw / 2:.1f}" y="{ry + rh / 2 + 4:.1f}" text-anchor="middle" class="ct-mono" font-size="10.2" font-weight="{"700" if is_hi else "500"}" fill="{fg}">{fmt_num(number(val), decimals, unit)}</text>')
 
     return chart_shell(spec, theme, "".join(elems), width=760, canvas_h=h)
 
@@ -950,12 +1014,14 @@ def render_odi_opportunity(spec: dict[str, Any], theme: dict[str, Any]) -> str:
 
     for idx, item in enumerate(outcomes):
         cy = pad_t + idx * row_h + row_h / 2
-        imp, sat = float(item["importance"]), float(item["satisfaction"])
-        opp = float(item.get("opportunity_score", imp + max(imp - sat, 0.0)))
+        imp, sat = number(item["importance"]), number(item["satisfaction"])
+        if not (0 <= imp <= 10 and 0 <= sat <= 10):
+            raise ValueError("ODI inputs must be between 0 and 10")
+        opp = number(item.get("opportunity_score", imp + max(imp - sat, 0.0)))
         x_sat, x_imp = xp(sat), xp(imp)
         hi = opp > 12.0
         col = theme["primary"] if hi else theme["ink_muted"]
-        elems.append(f'<text x="{pad_l - 10}" y="{cy + 4:.1f}" text-anchor="end" class="ct-font" font-size="10.2" font-weight="{"600" if hi else "400"}" fill="{theme["ink"]}">{esc(item["outcome"])}</text>')
+        elems.append(f'<text x="{pad_l - 10}" y="{cy + 4:.1f}" text-anchor="end" class="ct-font" font-size="10.2" font-weight="{"600" if hi else "400"}" fill="{theme["ink"]}">{short_label(item["outcome"], 19)}</text>')
         elems.append(f'<line x1="{min(x_sat, x_imp):.1f}" y1="{cy:.1f}" x2="{max(x_sat, x_imp):.1f}" y2="{cy:.1f}" stroke="{col}" stroke-width="3" stroke-opacity="0.45"/>')
         elems.append(f'<circle cx="{x_sat:.1f}" cy="{cy:.1f}" r="5" fill="{theme["surface"]}" stroke="{theme["secondary"]}" stroke-width="2"/>')
         elems.append(f'<circle cx="{x_imp:.1f}" cy="{cy:.1f}" r="5.5" fill="{col}"/>')
@@ -981,13 +1047,13 @@ def render_kpi_strip(spec: dict[str, Any], theme: dict[str, Any]) -> str:
         ox = i * (cw + gap)
         parts.append(f'<rect x="{ox:.1f}" y="2" width="{cw:.1f}" height="{h - 4}" fill="{theme["surface"]}" stroke="{theme["border"]}" stroke-width="1" rx="4"/>')
         parts.append(f'<line x1="{ox:.1f}" y1="2" x2="{ox + cw:.1f}" y2="2" stroke="{theme["primary"] if i == 0 else theme["rule_heavy"]}" stroke-width="2.5"/>')
-        parts.append(f'<text x="{ox + 14:.1f}" y="24" class="ct-font" font-size="10.5" font-weight="600" fill="{theme["ink_muted"]}">{esc(k["label"])}</text>')
+        parts.append(f'<text x="{ox + 14:.1f}" y="24" class="ct-font" font-size="10.5" font-weight="600" fill="{theme["ink_muted"]}">{short_label(k["label"], (cw - 28) / 11)}</text>')
         parts.append(f'<text x="{ox + 14:.1f}" y="56" class="ct-mono" font-size="23" font-weight="700" fill="{theme["ink"]}">{esc(k["value"])}</text>')
         delta = str(k.get("delta", ""))
         if delta:
             d_col = theme["negative"] if delta.startswith("-") else theme["positive"]
             parts.append(f'<text x="{ox + 14:.1f}" y="76" class="ct-mono" font-size="10" font-weight="600" fill="{d_col}">{esc(delta)}</text>')
-        spark = [float(v) for v in k.get("sparkline", [])]
+        spark = [number(v) for v in k.get("sparkline", [])]
         if len(spark) >= 2:
             smin, smax = min(spark), max(spark)
             sx0, sy0, sw_s, sh_s = ox + 14, 88, cw - 28, 26
@@ -1027,7 +1093,7 @@ def render_stacked_100_bar(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     legend_seen: list[tuple[str, str]] = []
     for b in bars:
         for s_i, seg in enumerate(b["segments"]):
-            if abs(float(seg["value"])) <= 0.05:
+            if abs(number(seg["value"])) <= 0.05:
                 continue
             col = chart_color(seg.get("color"), tone_colors.get(seg.get("tone", ""), palette[s_i % len(palette)]))
             if (seg["name"], col) not in legend_seen and len(legend_seen) < 8:
@@ -1037,7 +1103,7 @@ def render_stacked_100_bar(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     cur_lx = 12.0
     leg_row = 0
     for name, col in legend_seen:
-        item_w = text_units(name) * 9.0 + 22.0
+        item_w = min(60, text_units(name)) * 9.0 + 22.0
         if cur_lx > 12.0 and cur_lx + item_w > w - 12.0:
             leg_row += 1
             cur_lx = 12.0
@@ -1050,7 +1116,7 @@ def render_stacked_100_bar(spec: dict[str, Any], theme: dict[str, Any]) -> str:
     if min(pad_l, pad_r) < 0 or pw <= 0:
         raise ValueError("stacked bars require a positive plot width")
 
-    totals = [sum(abs(float(s["value"])) for s in b["segments"]) for b in bars]
+    totals = [sum(abs(number(s["value"])) for s in b["segments"]) for b in bars]
     max_x = max(100.0, max(totals) * 1.04)
 
     def x_len(v: float) -> float:
@@ -1065,31 +1131,31 @@ def render_stacked_100_bar(spec: dict[str, Any], theme: dict[str, Any]) -> str:
 
     for idx, b in enumerate(bars):
         cy = pad_t + idx * row_h + row_h / 2
-        elems.append(f'<text x="{pad_l - 8}" y="{cy + 3.8:.1f}" text-anchor="end" class="ct-font" font-size="9.8" font-weight="600" fill="{theme["ink"]}">{esc(b["label"])}</text>')
+        elems.append(f'<text x="{pad_l - 8}" y="{cy + 3.8:.1f}" text-anchor="end" class="ct-font" font-size="9.8" font-weight="600" fill="{theme["ink"]}">{short_label(b["label"], (pad_l - 10) / 10)}</text>')
         cur_x = float(pad_l)
         for s_i, seg in enumerate(b["segments"]):
-            sv = abs(float(seg["value"]))
+            sv = abs(number(seg["value"]))
             if sv <= 0.05:
                 continue
             sw = max(2.0, x_len(sv))
             col = chart_color(seg.get("color"), tone_colors.get(seg.get("tone", ""), palette[s_i % len(palette)]))
             elems.append(f'<rect x="{cur_x:.1f}" y="{cy - 9.5:.1f}" width="{sw:.1f}" height="19" fill="{col}" stroke="{theme["surface"]}" stroke-width="1" rx="2"/>')
             if sw >= 34:
-                fg = "#FFFFFF" if rel_luminance(col) < 0.50 else theme["ink"]
-                elems.append(f'<text x="{cur_x + sw / 2:.1f}" y="{cy + 3.5:.1f}" text-anchor="middle" class="ct-mono" font-size="8.8" font-weight="600" fill="{fg}">{fmt_num(sv, 1, "%")}</text>')
+                fg = label_color(col, theme["ink"])
+                elems.append(f'<text x="{cur_x + sw / 2:.1f}" y="{cy + 3.5:.1f}" text-anchor="middle" class="ct-mono" font-size="8.8" font-weight="600" fill="{fg}">{fmt_num(number(seg["value"]), 1, "%")}</text>')
             cur_x += sw
 
         note = str(b.get("end_note", ""))
         if note:
             n_col = theme["negative"] if ("亏" in note or note.startswith("-")) else (theme["positive"] if ("+" in note or "赚" in note) else theme["ink_secondary"])
-            elems.append(f'<text x="{cur_x + 6:.1f}" y="{cy + 3.8:.1f}" class="ct-mono" font-size="9.4" font-weight="700" fill="{n_col}">{esc(note)}</text>')
+            elems.append(f'<text x="{cur_x + 6:.1f}" y="{cy + 3.8:.1f}" class="ct-mono" font-size="9.4" font-weight="700" fill="{n_col}">{short_label(note, pad_r / 10)}</text>')
 
     # Inline compact legend along bottom (auto-wrapped across rows when needed)
     base_leg_y = h - pad_b + 12
     for lx_pos, r_idx, name, col in leg_positions:
         ly_top = base_leg_y + r_idx * 15
         elems.append(f'<rect x="{lx_pos:.1f}" y="{ly_top:.1f}" width="8" height="8" rx="1.5" fill="{col}"/>')
-        elems.append(f'<text x="{lx_pos + 11:.1f}" y="{ly_top + 7.5:.1f}" class="ct-font" font-size="8.8" fill="{theme["ink_muted"]}">{esc(name)}</text>')
+        elems.append(f'<text x="{lx_pos + 11:.1f}" y="{ly_top + 7.5:.1f}" class="ct-font" font-size="8.8" fill="{theme["ink_muted"]}">{short_label(name, 60)}</text>')
 
     return chart_shell(spec, theme, "".join(elems), width=760, canvas_h=h)
 
@@ -1117,7 +1183,11 @@ def render_single(spec: dict[str, Any], theme_name: str = "executive-navy") -> s
     ctype = spec["chart_type"]
     if ctype not in RENDERERS:
         raise ValueError(f"Unsupported chart_type '{ctype}'. Choose from: {', '.join(RENDERERS)}")
-    return RENDERERS[ctype](spec, theme)
+    require_clean_ir(spec)
+    try:
+        return RENDERERS[ctype](spec, theme)
+    except (IndexError, KeyError, ZeroDivisionError, OverflowError, TypeError) as exc:
+        raise ValueError(f"invalid or incomplete {ctype} chart data") from exc
 
 
 def main() -> None:
@@ -1127,13 +1197,15 @@ def main() -> None:
     parser.add_argument("--out-dir", required=True, help="Output directory for .svg files")
     args = parser.parse_args()
 
-    payload = json.loads(Path(args.spec).read_text(encoding="utf-8"))
+    payload = json.loads(input_path(Path(args.spec)).read_text(encoding="utf-8"))
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     charts = payload.get("charts", [])
     for ch in charts:
         cid = ch["id"]
+        if not isinstance(cid, str) or not cid or not all(c.isalnum() or c in "_-" for c in cid):
+            raise ValueError("chart id must be a filename stem")
         svg = render_single(ch, args.theme)
         (out_dir / f"{cid}.svg").write_text(svg, encoding="utf-8")
     print(f"Rendered {len(charts)} SVG chart(s) with theme '{args.theme}' -> {out_dir}")
@@ -1150,6 +1222,15 @@ def render_chart_svg(spec: dict[str, Any], persona_id: str = "executive-navy") -
         norm["chart_type"] = norm.get("type", "combo_bar_line")
     if norm["chart_type"] in ("bar", "column"):
         norm["chart_type"] = "combo_bar_line"
+    if "categories" not in norm and "labels" in norm:
+        norm["categories"] = norm["labels"]
+    if norm["chart_type"] in ("tornado", "diverging_bar") and "drivers" not in norm and norm.get("items"):
+        base = number(norm.setdefault("base_value", 0))
+        norm["drivers"] = [
+            {"label": item.get("label", ""), "low_outcome": base + number(item.get("low", 0)),
+             "high_outcome": base + number(item.get("high", item.get("value", 0)))}
+            for item in norm["items"]
+        ]
     if "bar_values" not in norm and "bars" in norm:
         norm["bar_values"] = norm["bars"]
     if "bar_values" not in norm and "values" in norm:
@@ -1166,10 +1247,10 @@ def render_chart_svg(spec: dict[str, Any], persona_id: str = "executive-navy") -
         for it in items:
             lbl = str(it.get("label") or it.get("name") or "")
             if segs_meta:
-                s_list = [{"name": str(sm.get("label", sm["key"])), "value": float(it.get(sm["key"], 0)), "tone": sm.get("tone", "")} for sm in segs_meta]
+                s_list = [{"name": str(sm.get("label", sm["key"])), "value": number(it.get(sm["key"], 0)), "tone": sm.get("tone", "")} for sm in segs_meta]
             else:
                 keys = [k for k in it.keys() if k not in ("label", "name", "end_note") and isinstance(it[k], (int, float))]
-                s_list = [{"name": k, "value": float(it[k])} for k in keys]
+                s_list = [{"name": k, "value": number(it[k])} for k in keys]
             conv_bars.append({"label": lbl, "segments": s_list, "end_note": str(it.get("end_note", ""))})
         norm["bars"] = conv_bars
     if norm["chart_type"] == "waterfall" and "steps" in norm:

@@ -10,10 +10,10 @@ from typing import Any
 
 WEIGHTS = {
     "D1": 0.14,  # 叙事架构与真值可信度
-    "D2": 0.24,  # 视觉审美、版式张力与反模板力 (v1.2: 升至第一大权重 24%，对齐人类宏观视觉锚点)
+    "D2": 0.24,  # 视觉设计与版式
     "D3": 0.18,  # 原生可编辑深度与格式互操作 (.pptx OOXML + 离线 HTML + 矢量 PDF)
     "D4": 0.12,  # 数据图表与专业图解能力
-    "D5": 0.08,  # 二次编辑体验与人机协同
+    "D5": 0.08,  # 编辑与批注
     "D6": 0.08,  # 母版保真与多源输入
     "D7": 0.08,  # 视觉质检闭环与自愈能力
     "D8": 0.08,  # 工程轻量、成本与合规安全
@@ -86,7 +86,7 @@ def score_from_evidence(ev: dict[str, Any], repo_root: Path) -> dict[str, Any]:
     aesth = {k: telemetry[k] for k in (
         "total_dead_boxes", "typographic_scale_ratio", "split_or_spotlight_slides",
         "substrate_craft_slides", "safe_masked_substrate_slides", "max_display_font_px",
-        "median_body_font_px", "svg_text_overlaps", "svg_text_overflows",
+        "median_body_font_px", "svg_text_count", "svg_text_overlaps", "svg_text_overflows",
     ) if k in telemetry}
     veto_flags: list[str] = []
 

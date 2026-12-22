@@ -234,7 +234,8 @@ async function main() {
             s = list[${i}];
           }
           await new Promise(r => setTimeout(r, 80));
-          if (!s) return { index: ${i + 1}, slide_id: 's' + (${i + 1}), role: '', overflow_y: false, overflow_x: false, out_of_bounds: 0, overlap_count: 0, broken_images: 0, svg_count: 0, dead_boxes: 0, coverage_ratio: 0, max_font_px: 0, body_font_px: 18 };
+          if (!s) throw new Error('Missing slide during Stage 3 QA');
+
 
           const sRect = s.getBoundingClientRect();
           const body = s.querySelector('.s-body');
@@ -258,6 +259,26 @@ async function main() {
               const oy = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
               if (ox > 6 && oy > 6) {
                 overlaps.push({ a, b, ox: Math.round(ox), oy: Math.round(oy) });
+              }
+            }
+          }
+
+          // Compare SVG labels within each plot, independently of block-level QA.
+          let svgTextOverlaps = 0, svgTextOverflows = 0, svgTextCount = 0;
+          for (const svg of s.querySelectorAll('.chart-stage svg')) {
+            const frame = svg.getBoundingClientRect();
+            const labels = Array.from(svg.querySelectorAll('text'), el => el.getBoundingClientRect())
+              .filter(r => r.width > 0 && r.height > 0);
+            svgTextCount += labels.length;
+            for (const [a, ra] of labels.entries()) {
+              if (ra.left < frame.left - 1 || ra.top < frame.top - 1 ||
+                  ra.right > frame.right + 1 || ra.bottom > frame.bottom + 1) svgTextOverflows++;
+              for (let b = a + 1; b < labels.length; b++) {
+                const rb = labels[b];
+                const dx = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
+                const dy = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+                // Font boxes include leading. Ignore edge contact within the leading.
+                if (dx > 1 && dy > Math.min(ra.height, rb.height) * 0.15) svgTextOverlaps++;
               }
             }
           }
@@ -339,7 +360,10 @@ async function main() {
             overflow_y: overflowY,
             overflow_x: overflowX,
             out_of_bounds: outOfBounds,
-            overlap_count: overlaps.length,
+            overlap_count: overlaps.length + svgTextOverlaps,
+            svg_text_count: svgTextCount,
+            svg_text_overlaps: svgTextOverlaps,
+            svg_text_overflows: svgTextOverflows,
             broken_images: brokenImgs,
             svg_count: svgs,
             dead_boxes: deadBoxes,
@@ -354,7 +378,7 @@ async function main() {
       }, sessionId);
 
       const m = ev.result.value;
-      if (m.overflow_y || m.overflow_x || m.out_of_bounds > 0) totalOverflows += 1;
+      if (m.overflow_y || m.overflow_x || m.out_of_bounds > 0 || m.svg_text_overflows > 0) totalOverflows += 1;
       totalOverlaps += m.overlap_count;
       totalBrokenImgs += m.broken_images;
       totalDeadBoxes += (m.dead_boxes || 0);
@@ -405,6 +429,9 @@ async function main() {
       total_broken_images: totalBrokenImgs,
       aesthetic_telemetry: {
         total_dead_boxes: totalDeadBoxes,
+        svg_text_count: slideMetrics.reduce((sum, m) => sum + m.svg_text_count, 0),
+        svg_text_overlaps: slideMetrics.reduce((sum, m) => sum + m.svg_text_overlaps, 0),
+        svg_text_overflows: slideMetrics.reduce((sum, m) => sum + m.svg_text_overflows, 0),
         split_or_spotlight_slides: splitOrSpotlightSlides,
         substrate_craft_slides: substrateCraftSlides,
         safe_masked_substrate_slides: safeMaskedSubstrateSlides,
@@ -419,7 +446,13 @@ async function main() {
     console.log(JSON.stringify(report, null, 2));
     process.exitCode = report.ok ? 0 : 1;
   } finally {
-    try { proc.kill('SIGTERM'); } catch {}
+    if (proc.exitCode === null && proc.signalCode === null) {
+      const exited = new Promise(resolve => proc.once('exit', resolve));
+      proc.kill('SIGTERM');
+      const deadline = setTimeout(() => proc.kill('SIGKILL'), 3000);
+      await exited;
+      clearTimeout(deadline);
+    }
     try { fs.rmSync(tmpProfile, { recursive: true, force: true }); } catch {}
   }
 }

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import unicodedata
 from urllib.parse import urlsplit
@@ -128,6 +129,8 @@ def check_ir_fields(value: Any) -> None:
     elif isinstance(value, list):
         for item in value:
             check_ir_fields(item)
+    elif isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("nonfinite_number")
     elif isinstance(value, str) and INVALID_XML.search(value):
         raise ValueError("invalid_xml_character")
 
