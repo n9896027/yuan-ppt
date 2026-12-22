@@ -271,3 +271,16 @@ def test_ingest_does_not_overwrite_existing_files(tmp_path):
     with pytest.raises(FileExistsError):
         ingest_pptx(src, out)
     assert existing.read_text() == "keep"
+
+
+def test_in_place_patch_writes_valid_json(tmp_path):
+    src = tmp_path / "deck-ir.json"
+    src.write_text(json.dumps(fixture()))
+    patch = tmp_path / "patch.json"
+    patch.write_text(json.dumps({"edits": [
+        {"slide_id": "s02-summary", "field": "action_title", "value": "Revised & ready"}
+    ]}))
+    subprocess.run([sys.executable, str(SKILL / "scripts/apply_patch.py"), "--ir", str(src),
+                    "--patch", str(patch), "--out", str(src)], check=True, capture_output=True)
+    assert json.loads(src.read_text())["slides"][1]["action_title"] == "Revised & ready"
+    assert src.read_bytes().endswith(b"\n")

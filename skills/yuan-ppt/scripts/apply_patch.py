@@ -131,7 +131,7 @@ def main() -> None:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=args.out.parent, delete=False) as fp:
             tmp = Path(fp.name)
             json.dump(updated, fp, ensure_ascii=False, indent=2, allow_nan=False)
-            fp.write("\\n")
+            fp.write("\n")
         tmp.replace(args.out)
     finally:
         if tmp is not None:
