@@ -39,7 +39,7 @@ REQUIRED_FILES = [
 MD_LINK_RE = re.compile(r"\]\((?!https?://|mailto:|#)([^)#\s]+)(?:#[^)\s]*)?\)")
 USES_RE = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)", re.MULTILINE)
 PINNED_SHA_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}$")
-PRIVATE_PATH_RE = re.compile(r"/Users/[A-Za-z0-9_.-]+|/home/[A-Za-z0-9_.-]+")
+PRIVATE_PATH_RE = re.compile(r"/(?:Users|home)/[A-Za-z0-9_.-]+")
 
 
 def check_files_links_footprint() -> list[str]:
@@ -105,8 +105,6 @@ def check_ci_and_privacy() -> list[str]:
 
     for path in ROOT.rglob("*"):
         if any(p in path.parts for p in (".git", "__pycache__", ".venv", "venv", ".pytest_cache")) or not path.is_file():
-            continue
-        if path.resolve() == Path(__file__).resolve():
             continue
         try:
             txt = path.read_text(encoding="utf-8")

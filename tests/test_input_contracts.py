@@ -166,7 +166,7 @@ def test_safe_syntax_does_not_use_network(tmp_path, url, monkeypatch):
 @pytest.mark.parametrize("sample", [
     "Bearer " + "x" * 20, "sk-proj-" + "x" * 30, "ghp_" + "x" * 25,
     "glpat-" + "x" * 20, "xoxb-" + "x" * 24, "AKIA" + "X" * 16,
-    "AIza" + "x" * 35, "sk_live_" + "x" * 24, "-----BEGIN OPENSSH PRIVATE KEY-----",
+    "AIza" + "x" * 35, "sk_live_" + "x" * 24, "-----BEGIN " + "OPENSSH PRIVATE KEY" + "-----",
     "API_KEY=" + "x" * 18, "SERVICE_ACCESS_TOKEN=" + "a" * 20,
     "ＡＰＩ＿ＫＥＹ＝" + "X" * 16, "config/.env.local", ".env",
     "/Users/" + "sample/Desktop/brief", "/home/" + "sample/doc", r"C:\Users\sample\file",
@@ -284,3 +284,12 @@ def test_in_place_patch_writes_valid_json(tmp_path):
                     "--patch", str(patch), "--out", str(src)], check=True, capture_output=True)
     assert json.loads(src.read_text())["slides"][1]["action_title"] == "Revised & ready"
     assert src.read_bytes().endswith(b"\n")
+
+
+@pytest.mark.parametrize("root_name", ["Users", "home"])
+def test_repository_privacy_pattern_still_detects_home_directories(root_name):
+    from runpy import run_path
+
+    pattern = run_path(str(ROOT / "scripts/check_repository.py"))["PRIVATE_PATH_RE"]
+    assert pattern.search(f"/{root_name}/example-user/docs")
+    assert not pattern.search(f"/{root_name}/[pattern]")
